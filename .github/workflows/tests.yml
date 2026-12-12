@@ -52,6 +52,8 @@ jobs:
         shell: bash
         run: |
           cp -r tests "$RUNNER_TEMP/analysis_tests"
+          # The README's examples are tested too: the test reads it beside its folder.
+          cp README.md "$RUNNER_TEMP/README.md"
           cd "$RUNNER_TEMP"
           python -c "import bibliominer_analysis"
           python -m pytest -q -p no:cacheprovider --import-mode=importlib analysis_tests
