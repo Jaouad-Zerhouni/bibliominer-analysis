@@ -22,7 +22,15 @@ jobs:
         # 3.9 installs pandas 2; 3.12 and later, pandas 3.
         python: ["3.9", "3.12", "3.13", "3.14"]
         pandas: [""]
+        exclude:
+          # ubuntu-latest is Ubuntu 26.04, which has no Python 3.9 build:
+          # 3.9 runs on ubuntu-24.04 instead (below).
+          - os: ubuntu-latest
+            python: "3.9"
         include:
+          - os: ubuntu-24.04
+            python: "3.9"
+            pandas: ""
           # pandas 2 on a recent Python: both pandas versions must stay
           # covered, not only the latest one.
           - os: ubuntu-latest
