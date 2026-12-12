@@ -1,0 +1,420 @@
+"""Bibliometric networks: co-citation, co-word, co-authorship, coupling.
+
+Two entities are linked when they appear in the same document:
+
+    document 1: [A, B, C]  ->  links A-B, A-C, B-C
+    document 2: [A, B]     ->  link  A-B  (weight 2 in total)
+
+Nodes are limited to the most frequent entities and weak links are
+filtered. The functions return ``{"nodes": [...], "edges": [...]}``.
+"""
+
+from __future__ import annotations
+
+from .._stable import top_by_count
+
+import re
+from collections import Counter
+from itertools import combinations
+from typing import Any, Dict, List, Optional
+
+import pandas as pd
+from ..io.language import keyword_table
+
+
+def _pairs_from_groups(groups: Dict[Any, List[str]],
+                       keep: Optional[set] = None) -> Counter:
+    """Counts co-occurrences. `keep` restricts to the retained entities."""
+    pairs: Counter = Counter()
+    for items in groups.values():
+        uniq = sorted({i for i in items if i and (keep is None or i in keep)})
+        if len(uniq) < 2:
+            continue
+        pairs.update(combinations(uniq, 2))
+    return pairs
+
+
+def _to_graph(counts: Counter, pairs: Counter,
+              labels: Dict[str, str], min_weight: int) -> Dict[str, Any]:
+    """Assembles nodes and links, and removes the nodes left without a link."""
+    edges = [{"source": a, "target": b, "weight": int(w)}
+             for (a, b), w in pairs.items() if w >= min_weight]
+
+    linked = {e["source"] for e in edges} | {e["target"] for e in edges}
+    degree: Counter = Counter()
+    for e in edges:
+        degree[e["source"]] += e["weight"]
+        degree[e["target"]] += e["weight"]
+
+    nodes = [{"id": k,
+              "label": labels.get(k, k),
+              "occurrences": int(counts[k]),
+              "degree": int(degree[k])}
+             for k in counts if k in linked]
+    # Complete order, ties broken by id: it decides drawing and labels.
+    nodes.sort(key=lambda n: (-n["occurrences"], str(n["id"])))
+    edges.sort(key=lambda e: (-e["weight"], str(e["source"]), str(e["target"])))
+
+    return {"nodes": nodes, "edges": edges,
+            "n_nodes": len(nodes), "n_edges": len(edges)}
+
+
+# Co-citation
+
+def _ref_key(row) -> Optional[str]:
+    """Identity of a cited reference: its DOI, otherwise its normalised title
+    (case, punctuation, spaces). A reference with neither is left out.
+    """
+    doi = row.get("ref_doi")
+    if isinstance(doi, str) and doi.strip():
+        return "doi:" + doi.strip().lower()
+    title = row.get("ref_title")
+    if isinstance(title, str) and len(title.strip()) >= 12:
+        norm = re.sub(r"[^a-z0-9]+", " ", title.lower()).strip()
+        if norm:
+            return "t:" + norm
+    return None
+
+
+def ref_keys(refs: pd.DataFrame) -> pd.Series:
+    """`_ref_key` of every reference at once."""
+    if refs.empty:
+        return pd.Series(dtype=object, index=refs.index)
+    doi = refs["ref_doi"].astype("string").str.strip().str.lower()
+    title = refs["ref_title"].astype("string")
+    norm = (title.str.lower().str.replace(r"[^a-z0-9]+", " ", regex=True).str.strip())
+    by_doi = ("doi:" + doi).where(doi.notna() & (doi != ""))
+    by_title = ("t:" + norm).where((title.str.strip().str.len() >= 12)
+                                   & norm.notna() & (norm != ""))
+    key = by_doi.fillna(by_title)
+    return key.astype(object).where(key.notna(), None)
+
+
+def co_citation(corpus, top_n: int = 50, min_weight: int = 2) -> Dict[str, Any]:
+    """Co-citation network: two references cited by the same documents."""
+    refs = corpus.references
+    if refs.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    r = refs.copy()
+    r["key"] = ref_keys(r)
+    r = r[r["key"].notna()]
+    if r.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    counts = Counter(r.drop_duplicates(subset=["eid", "key"])["key"])
+    keep = {k for k, _ in top_by_count(counts, top_n)}
+
+    # The label is a reference's most frequent spelling, alphabetical on a tie.
+    labels: Dict[str, str] = {}
+    for key, g in r[r["key"].isin(keep)].groupby("key"):
+        title = g["ref_title"].dropna().mode()
+        year = g["ref_year"].dropna().mode()
+        authors = g["ref_authors"].dropna().mode()
+        name = title.iat[0] if not title.empty else key
+        first = authors.iat[0].split(",")[0].strip() if not authors.empty else ""
+        y = int(year.iat[0]) if not year.empty else None
+        labels[key] = "%s%s · %s" % (first + " " if first else "",
+                                     "(%d)" % y if y else "", name[:70])
+
+    groups = r[r["key"].isin(keep)].groupby("eid")["key"].apply(list).to_dict()
+    pairs = _pairs_from_groups(groups, keep)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+
+
+# Co-word
+
+def co_word(corpus, top_n: int = 50, min_weight: int = 2,
+            kind: str = "author") -> Dict[str, Any]:
+    """Keyword co-occurrence network, the thematic structure."""
+    k = keyword_table(corpus.keywords, kind)
+    k = k[k["keyword"].notna()]
+    if k.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    k = k.copy()
+    k["norm"] = k["keyword"].map(str).str.strip().str.lower()
+    k = k.drop_duplicates(subset=["eid", "norm"])
+
+    counts = Counter(k["norm"])
+    keep = {w for w, _ in top_by_count(counts, top_n)}
+    labels = (k[k["norm"].isin(keep)]
+              .groupby("norm")["keyword"]
+              .agg(lambda s: s.mode().iat[0]).to_dict())
+
+    groups = k[k["norm"].isin(keep)].groupby("eid")["norm"].apply(list).to_dict()
+    pairs = _pairs_from_groups(groups, keep)
+    return _to_graph(Counter({w: counts[w] for w in keep}), pairs, labels, min_weight)
+
+
+# Co-authorship
+
+def co_authorship(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any]:
+    """Collaboration network: two authors signing the same documents.
+    `min_weight` is 1 by default: one co-signature is a collaboration.
+    """
+    a = corpus.authors
+    a = a[a["name"].notna() & (a["name"].map(str).str.strip() != "")]
+    if a.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    from ..metrics.people import person_labels, person_rows
+    a = person_rows(corpus)
+
+    counts = Counter(a["key"])
+    keep = {k for k, _ in top_by_count(counts, top_n)}
+    # Namesakes told apart by their identifier.
+    named = person_labels(a)
+    labels = {k: named[k] for k in keep}
+
+    groups = a[a["key"].isin(keep)].groupby("eid")["key"].apply(list).to_dict()
+    pairs = _pairs_from_groups(groups, keep)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+
+
+def co_institution(corpus, top_n: int = 50, min_weight: int = 1,
+                   level: str = "parent") -> Dict[str, Any]:
+    """Collaboration between organisations on the same document. `level`:
+    "parent" (institutions) or "subparent" (internal units, which shows two teams
+    of one university working together). "Independent researcher" is left out.
+    """
+    from ..metrics.production import _org_frame
+
+    aff = _org_frame(corpus, level)
+    if aff.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    aff = aff.drop_duplicates(subset=["eid", "org"])
+    counts = Counter(aff["org"])
+    keep = {k for k, _ in top_by_count(counts, top_n)}
+    labels = {k: k for k in keep}
+
+    groups = aff[aff["org"].isin(keep)].groupby("eid")["org"].apply(list).to_dict()
+    pairs = _pairs_from_groups(groups, keep)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+
+
+def co_country(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any]:
+    """Collaboration between countries signing the same document."""
+    aff = corpus.affiliations
+    aff = aff[aff["country"].notna() & (aff["country"].map(str).str.strip() != "")]
+    if aff.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    aff = aff.drop_duplicates(subset=["eid", "country"])
+    counts = Counter(aff["country"])
+    keep = {k for k, _ in top_by_count(counts, top_n)}
+    labels = {k: k for k in keep}
+
+    groups = aff[aff["country"].isin(keep)].groupby("eid")["country"].apply(list).to_dict()
+    pairs = _pairs_from_groups(groups, keep)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+
+
+#: How the documents of a coupling network are chosen.
+COUPLING_SELECTION = ("link_strength", "citations", "references")
+
+
+def is_review(doc_types: pd.Series) -> pd.Series:
+    """A literature review ("Review", "Conference Review", "Review; Early
+    Access"), by its document type."""
+    return doc_types.fillna("").map(str).str.lower().str.contains("review")
+
+
+def bibliographic_coupling(corpus, top_n: int = 50, min_weight: int = 2,
+                           select: str = "citations",
+                           exclude_reviews: bool = False) -> Dict[str, Any]:
+    """Bibliographic coupling: two documents sharing references; the weight of
+    a link is the number of shared references.
+
+    ``select``, which ``top_n`` documents:
+
+    - ``citations`` (default): the most cited;
+    - ``link_strength``: the strongest total coupling with the corpus (reviews,
+      citing the most, tend to win);
+    - ``references``: those with the most references (mostly reviews).
+
+    Every node carries ``link_strength``, ``citations`` and ``references``;
+    ``occurrences`` (its size on the map) is the selection value.
+    ``exclude_reviews``: literature reviews (`is_review`) left out.
+    """
+    if select not in COUPLING_SELECTION:
+        raise ValueError(f"select must be one of {', '.join(COUPLING_SELECTION)}")
+    refs = corpus.references
+    if refs.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    if exclude_reviews:
+        reviews = set(corpus.documents.loc[is_review(corpus.documents["doc_type"]), "eid"])
+        refs = refs[~refs["eid"].isin(reviews)]
+        if refs.empty:
+            return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+    r = refs[["eid"]].copy()
+    r["key"] = ref_keys(refs)
+    r = r[r["key"].notna()].drop_duplicates(subset=["eid", "key"])
+    if r.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    # Total link strength without building the pairs: a reference cited by k documents
+    # gives each of them k - 1 shared references.
+    cited_by = r.groupby("key")["eid"].transform("size")
+    strength = (cited_by - 1).groupby(r["eid"]).sum()
+    n_refs = r.groupby("eid").size()
+    cites = pd.to_numeric(corpus.documents.set_index("eid")["cited_by"],
+                          errors="coerce").fillna(0)
+    score = {"link_strength": strength, "references": n_refs,
+             "citations": cites.reindex(n_refs.index).fillna(0)}[select]
+    ranked = sorted(((float(v), str(e)) for e, v in score.items()
+                     if select != "link_strength" or v > 0),
+                    key=lambda p: (-p[0], p[1]))
+    keep = {e for _, e in ranked[:top_n]}
+    per_doc = r[r["eid"].isin(keep)].groupby("eid")["key"].apply(set)
+
+    pairs: Counter = Counter()
+    docs = sorted(keep)
+    for i, a in enumerate(docs):
+        sa = per_doc[a]
+        for b in docs[i + 1:]:
+            shared = len(sa & per_doc[b])
+            if shared >= min_weight:
+                pairs[(a, b)] = shared
+
+    titles = corpus.documents.set_index("eid")["title"].to_dict()
+    years = corpus.documents.set_index("eid")["year"].to_dict()
+
+    def label(eid: str) -> str:
+        t = titles.get(eid) or eid
+        y = years.get(eid)
+        return "%s%s" % ("(%s) " % int(y) if pd.notna(y) else "", str(t)[:70])
+
+    counts = Counter({eid: int(score.get(eid, 0)) for eid in keep})
+    labels = {eid: label(eid) for eid in keep}
+    graph = _to_graph(counts, pairs, labels, min_weight)
+    for node in graph["nodes"]:
+        e = node["id"]
+        node["link_strength"] = int(strength.get(e, 0))
+        node["references"] = int(n_refs.get(e, 0))
+        node["citations"] = int(cites.get(e, 0))
+    return graph
+
+
+def _first_cited_author(value: Any) -> Optional[str]:
+    """First author of a cited reference, normalised. Author co-citation
+    analysis uses the first cited author by convention.
+    """
+    if not isinstance(value, str) or not value.strip():
+        return None
+    first = re.split(r"[;,]", value.strip())[0].strip()
+    # "Park T." and "Park, T." join: the surname, with the initial when there is one.
+    first = re.sub(r"\s+", " ", first)
+    return first.lower() if len(first) >= 2 else None
+
+
+def co_citation_authors(corpus, top_n: int = 50,
+                        min_weight: int = 2) -> Dict[str, Any]:
+    """Author co-citation: two authors cited by the same documents."""
+    refs = corpus.references
+    if refs.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    r = refs.copy()
+    r["key"] = r["ref_authors"].map(_first_cited_author)
+    r = r[r["key"].notna()]
+    if r.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    r = r.drop_duplicates(subset=["eid", "key"])
+    counts = Counter(r["key"])
+    keep = {k for k, _ in top_by_count(counts, top_n)}
+
+    # Label: the most frequent spelling among those met.
+    labels: Dict[str, str] = {}
+    for key, g in r[r["key"].isin(keep)].groupby("key"):
+        raw = g["ref_authors"].dropna().map(
+            lambda s: re.split(r"[;,]", s.strip())[0].strip())
+        labels[key] = raw.mode().iat[0] if not raw.empty else key
+
+    groups = r[r["key"].isin(keep)].groupby("eid")["key"].apply(list).to_dict()
+    pairs = _pairs_from_groups(groups, keep)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+
+
+# Countries, for the map
+
+def country_map(corpus) -> pd.DataFrame:
+    """Production per country, with the international collaboration rate.
+
+    ``sca`` (single country articles): all affiliations from one country;
+    ``mca`` (multiple country): the others. ``map_name``: the country's name on
+    the base map (world-atlas), empty if too small to appear; ``lon``/``lat``:
+    where to place it (centre of the territory, or capital). Empty for a name
+    that is not a recognised country.
+    """
+    aff = corpus.affiliations
+    aff = aff[aff["country"].notna() & (aff["country"].map(str).str.strip() != "")]
+    empty = pd.DataFrame(columns=["country", "documents", "citations",
+                                  "sca", "mca", "mca_ratio", "map_name", "lon", "lat"])
+    if aff.empty:
+        return empty
+
+    per_doc = aff.groupby("eid")["country"].nunique()
+    multi = set(per_doc[per_doc > 1].index)
+
+    pairs = aff[["eid", "country"]].drop_duplicates()
+    cites = corpus.documents[["eid"]].copy()
+    cites["citations"] = pd.to_numeric(corpus.documents["cited_by"],
+                                       errors="coerce").fillna(0).astype(int)
+    pairs = pairs.merge(cites, on="eid", how="left")
+    pairs["is_multi"] = pairs["eid"].isin(multi)
+
+    g = (pairs.groupby("country")
+              .agg(documents=("eid", "nunique"),
+                   citations=("citations", "sum"),
+                   mca=("is_multi", "sum"))
+              .reset_index())
+    g["mca"] = g["mca"].astype(int)
+    g["sca"] = g["documents"] - g["mca"]
+    g["mca_ratio"] = (100 * g["mca"] / g["documents"]).round(1)
+    from ..io.countries import atlas_name, position
+    g["map_name"] = g["country"].map(atlas_name)
+    where = g["country"].map(position)
+    g["lon"] = where.map(lambda p: round(p[0], 4) if p else None)
+    g["lat"] = where.map(lambda p: round(p[1], 4) if p else None)
+    return g.sort_values("documents", ascending=False, kind="stable").reset_index(drop=True)
+
+
+def co_city(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any]:
+    """Collaboration between cities on the same document. Each link carries a
+    ``scope``: "national" when the two cities share the country,
+    "international" otherwise.
+    """
+    aff = corpus.affiliations
+    if aff.empty or "city" not in aff.columns:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    a = aff[["eid", "city", "country"]].copy()
+    a["city"] = a["city"].map(str).str.strip()
+    a = a[(a["city"] != "") & (~a["city"].str.lower().isin({"nan", "none"}))]
+    if a.empty:
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+
+    a = a.drop_duplicates(subset=["eid", "city"])
+    country_of = (a.dropna(subset=["country"])
+                   .groupby("city")["country"]
+                   .agg(lambda s: s.mode().iat[0]).to_dict())
+
+    counts = Counter(a["city"])
+    keep = {c for c, _ in top_by_count(counts, top_n)}
+    labels = {c: c for c in keep}
+
+    groups = a[a["city"].isin(keep)].groupby("eid")["city"].apply(list).to_dict()
+    pairs = _pairs_from_groups(groups, keep)
+    graph = _to_graph(Counter({c: counts[c] for c in keep}), pairs, labels, min_weight)
+
+    for edge in graph["edges"]:
+        ca, cb = country_of.get(edge["source"]), country_of.get(edge["target"])
+        edge["scope"] = ("national" if ca is not None and ca == cb
+                         else "international")
+    for node in graph["nodes"]:
+        node["country"] = country_of.get(node["id"])
+    return graph

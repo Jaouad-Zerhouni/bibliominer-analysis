@@ -1,0 +1,1 @@
+{"__df__": ["quartile", "sources", "documents", "share", "citations", "citations_per_document"], "data": {"quartile": ["Q1", "Q2", "Q3", "Q4", "Not indexed"], "sources": [3, 0, 0, 0, 1], "documents": [3, 0, 0, 0, 2], "share": [60.0, 0.0, 0.0, 0.0, 40.0], "citations": [0, 0, 0, 0, 15], "citations_per_document": [0.0, 0.0, 0.0, 0.0, 7.5]}}

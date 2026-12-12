@@ -1,0 +1,85 @@
+---
+title: "Getting started with bibliominerAnalysis"
+output: rmarkdown::html_vignette
+vignette: >
+  %\VignetteIndexEntry{Getting started with bibliominerAnalysis}
+  %\VignetteEngine{knitr::rmarkdown}
+  %\VignetteEncoding{UTF-8}
+---
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(collapse = TRUE, comment = "#>")
+```
+
+The package reads a Scopus or Web of Science corpus cleaned with the
+Bibliominer cleaning application, and computes the indicators, networks and
+figures of a bibliometric study. Every function returns a data frame (or a list
+for a network); a figure is drawn by its name.
+
+This vignette runs on the synthetic corpus shipped with the package. Its
+documents, authors and institutions are invented.
+
+## Reading a corpus
+
+```{r}
+library(bibliominerAnalysis)
+
+corpus <- example_corpus()          # read_corpus("corpus_cleaned.csv") for yours
+corpus
+summary(corpus)
+```
+
+## Restricting it
+
+`filter_corpus()` returns a new corpus; every indicator is then computed on it.
+
+```{r}
+recent <- filter_corpus(corpus, years = c(2020, 2025), doc_types = "Article")
+cited <- filter_corpus(corpus, min_citations = 10, exclude = list(countries = "Morocco"))
+ai <- filter_corpus(corpus, text = c("machine learning", "neural network*"),
+                    text_fields = c("title", "abstract"))
+c(recent = nrow(recent$documents), cited = nrow(cited$documents), ai = nrow(ai$documents))
+```
+
+## Production, sources and authors
+
+```{r}
+head(production_by_year(corpus))
+top_sources(corpus, n = 5)
+head(authors_impact(corpus, n = 5))
+```
+
+## Bibliometric laws
+
+```{r}
+law <- bradford(corpus)
+head(law$table)
+```
+
+## Two periods, and crossings
+
+```{r}
+head(compare_periods(corpus, first = c(2014, 2019), second = c(2020, 2025), n = 10))
+head(cross_table(corpus, rows = "countries", columns = "keywords", n_rows = 5, n_columns = 5))
+```
+
+## Figures
+
+Every figure of the interface has a name; `figure_catalog()` lists them.
+
+```{r, fig.width = 7, fig.height = 4}
+head(figure_catalog()[, c("name", "title")])
+figure_plot(corpus, "documents-per-year")   # a ggplot
+```
+
+`figure(corpus, name, path = "figure.png")` writes it at 300 dpi instead; PDF,
+SVG and JPG are read from the extension.
+
+## A report
+
+```{r, eval = FALSE}
+new_report() |>
+  report_table("Actors", "Top 5 authors", authors_impact(corpus, n = 5)) |>
+  report_corpus_figure(corpus, "top-authors", n = 10) |>
+  report_save("report.zip")          # figures, Excel tables, README
+```

@@ -1,0 +1,1 @@
+{"__df__": ["year", "references", "median_5", "deviation", "is_peak", "top_reference"], "data": {"year": [2015, 2016, 2017, 2018, 2019], "references": [1, 0, 1, 0, 2], "median_5": [null, null, 1.0, null, null], "deviation": [null, null, 0.0, null, null], "is_peak": [false, false, false, false, false], "top_reference": [null, null, null, null, null]}}

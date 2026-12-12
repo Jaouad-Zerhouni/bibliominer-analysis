@@ -1,0 +1,1 @@
+{"__df__": ["year", "documents", "citations", "citations_per_doc", "cumulative"], "data": {"year": [2020, 2021, 2022, 2023, 2024], "documents": [1, 1, 1, 1, 1], "citations": [0, 12, 3, 0, 0], "citations_per_doc": [0.0, 12.0, 3.0, 0.0, 0.0], "cumulative": [1, 2, 3, 4, 5]}}

@@ -1,0 +1,1 @@
+{"__df__": ["year", "documents", "references", "price_index", "median_age"], "data": {"year": [2020, 2021], "documents": [1, 1], "references": [2, 2], "price_index": [100.0, 50.0], "median_age": [2.0, 4.0]}}

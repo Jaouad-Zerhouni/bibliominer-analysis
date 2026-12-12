@@ -1,0 +1,1 @@
+{"__df__": ["country", "documents", "documents_fractional", "citations"], "data": {"country": ["Spain", "Morocco", "Korea, Republic of", "China", "France"], "documents": [2, 2, 1, 1, 1], "documents_fractional": [1.0, 1.5, 0.5, 1.0, 1.0], "citations": [15, 12, 3, 0, 0]}}

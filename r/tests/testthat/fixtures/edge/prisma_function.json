@@ -1,0 +1,1 @@
+{"identified": {"Scopus": 4, "Web of Science": 2}, "duplicates": 1, "screened": 5, "steps": [{"reason": "No abstract", "stage": "screening", "excluded": 0, "remaining": 5}, {"reason": "Published before 2016", "stage": "screening", "excluded": 0, "remaining": 5}], "included": 5}

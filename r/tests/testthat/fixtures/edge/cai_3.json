@@ -1,0 +1,1 @@
+{"__df__": ["period", "documents", "single", "cai_single", "two", "cai_two", "three", "cai_three", "multi", "cai_multi"], "data": {"period": ["2020-2022", "2023-2024"], "documents": [3, 2], "single": [0, 1], "cai_single": [0.0, 250.0], "two": [2, 0], "cai_two": [166.7, 0.0], "three": [1, 1], "cai_three": [83.3, 125.0], "multi": [0, 0], "cai_multi": [null, null]}}

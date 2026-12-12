@@ -1,0 +1,4 @@
+# Fixtures computed from real corpora: user data, never versioned.
+tests/testthat/fixtures/real*/
+.Rproj.user/
+.Rhistory

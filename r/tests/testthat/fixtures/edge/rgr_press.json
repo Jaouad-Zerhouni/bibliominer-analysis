@@ -1,0 +1,1 @@
+{"__df__": ["year", "documents", "cumulative", "ln_cumulative", "rgr", "doubling_time"], "data": {"year": [2020, 2021, 2022, 2023, 2024], "documents": [1, 1, 1, 1, 1], "cumulative": [1, 2, 3, 4, 5], "ln_cumulative": [0.0, 0.6931, 1.0986, 1.3863, 1.6094], "rgr": [null, 0.6931, 0.4055, 0.2877, 0.2231], "doubling_time": [null, 1.0, 1.71, 2.41, 3.11]}}

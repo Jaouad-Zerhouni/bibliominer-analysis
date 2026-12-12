@@ -1,0 +1,48 @@
+Package: bibliominerAnalysis
+Type: Package
+Title: Bibliometric Analysis of Corpora Cleaned with 'Bibliominer'
+Version: 0.1.0
+Authors@R: c(
+    person("Mohamed", "Hosni", email = "m.hosni@umi.ac.ma", role = "aut"),
+    person("Jaouad", "Zerhouni", email = "jaouadzerhouni01@gmail.com",
+           role = c("aut", "cre")),
+    person("Ibtissam", "Medarhri", email = "medarhri@enim.ac.ma", role = "aut"),
+    person("Rachid", "Menaoui", email = "r.menaoui@umi.ac.ma", role = "aut"),
+    person("Juan Manuel", "Carrillo de Gea", email = "jmcdg1@um.es",
+           role = "aut"),
+    person("Mike", "Bostock", role = "cph",
+           comment = "world-atlas base map, inst/extdata/countries-110m.json (ISC licence)"))
+Description: Bibliometric analysis of a Scopus or Web of Science corpus cleaned
+    with the 'Bibliominer' cleaning application: production, impact,
+    bibliometric laws, collaboration, co-citation, co-word and bibliographic
+    coupling networks, thematic maps and publication-ready figures. It
+    computes the same indicators as the 'Python' package
+    'bibliominer-analysis'. Journal quartiles read the 'SCImago' journal list,
+    which each user downloads from <https://www.scimagojr.com> and installs
+    once, its terms allowing non-commercial use only.
+License: MIT + file LICENSE
+URL: https://www.bibliominer.org, https://github.com/Jaouad-Zerhouni/bibliominer-analysis
+BugReports: https://github.com/Jaouad-Zerhouni/bibliominer-analysis/issues
+Encoding: UTF-8
+Language: en-GB
+Depends: R (>= 4.2)
+Imports:
+    data.table (>= 1.14),
+    digest,
+    ggplot2 (>= 3.4),
+    grDevices,
+    grid,
+    jsonlite,
+    stats,
+    stringi,
+    tools,
+    utils
+Suggests:
+    knitr,
+    rmarkdown,
+    svglite,
+    testthat (>= 3.0.0)
+VignetteBuilder: knitr
+Config/testthat/edition: 3
+Roxygen: list(markdown = TRUE)
+RoxygenNote: 7.3.2

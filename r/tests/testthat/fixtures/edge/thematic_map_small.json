@@ -1,0 +1,1 @@
+{"clusters": {"__df__": ["cluster", "label", "terms", "n_terms", "occurrences", "centrality", "density", "quadrant"], "data": {"cluster": [1], "label": ["PCM"], "terms": ["PCM, Thermal comfort (PMV)"], "n_terms": [2], "occurrences": [2], "centrality": [0.0], "density": [50.0], "quadrant": ["motor"]}}, "medians": {"centrality": 0.0, "density": 50.0}}

@@ -1,0 +1,187 @@
+"""matplotlib rendering of the publishable figures (bars, lines, simple
+scatters), never a capture of the browser.
+"""
+
+from __future__ import annotations
+
+import pytest
+
+from bibliominer_analysis.figures import FigureError, render_figure
+from bibliominer_analysis.figures.render import FigureSpec, Series
+
+
+def _png_signature(data: bytes) -> bool:
+    return data[:8] == b"\x89PNG\r\n\x1a\n"
+
+
+def test_simple_bars_produce_a_valid_png():
+    spec = FigureSpec(
+        kind="bar",
+        categories=["2020", "2021", "2022"],
+        series=[Series(name="Documents", values=[10, 15, 12])],
+        title="Documents per year",
+    )
+    data = render_figure(spec, fmt="png")
+    assert _png_signature(data)
+    assert len(data) > 500  # an empty figure would be a few dozen bytes
+
+
+def test_multi_series_lines_do_not_raise():
+    spec = FigureSpec(
+        kind="line",
+        categories=["2020", "2021", "2022"],
+        series=[
+            Series(name="Citations", values=[5, 9, 7]),
+            Series(name="Documents", values=[10, 15, 12]),
+        ],
+    )
+    assert _png_signature(render_figure(spec, fmt="png"))
+
+
+def test_simple_scatter_plot():
+    spec = FigureSpec(
+        kind="scatter",
+        series=[Series(name="Corpus", points=[(1.0, 2.0), (3.0, 4.5)])],
+    )
+    assert _png_signature(render_figure(spec, fmt="png"))
+
+
+def test_horizontal_bars_grid_on_the_value_axis():
+    """In horizontal orientation the grid follows the value axis (X), not the categories."""
+    spec = FigureSpec(
+        kind="bar", orientation="horizontal",
+        categories=["Morocco", "France"],
+        series=[Series(name="Documents", values=[40, 25])],
+    )
+    render_figure(spec, fmt="png")  # must not raise
+
+
+def test_mixed_bars_and_line_do_not_raise():
+    """The "count + trend" pattern (RPYS, moving average...): a bar series and a
+    line series on the same categorical axis."""
+    spec = FigureSpec(
+        kind="bar",
+        categories=["2020", "2021", "2022"],
+        series=[
+            Series(name="Cited references", kind="bar", values=[10, 40, 25]),
+            Series(name="5-year median", kind="line", values=[15, 20, 30]),
+        ],
+    )
+    assert _png_signature(render_figure(spec, fmt="png"))
+
+
+def test_scatter_mixed_with_bars_raises_figure_error():
+    spec = FigureSpec(
+        kind="bar", categories=["a", "b"],
+        series=[
+            Series(name="x", kind="bar", values=[1, 2]),
+            Series(name="y", kind="scatter", values=[1, 2]),
+        ],
+    )
+    with pytest.raises(FigureError):
+        render_figure(spec, fmt="png")
+
+
+def test_uncovered_type_raises_figure_error():
+    spec = FigureSpec(kind="sankey", series=[Series(name="x", values=[1])])
+    with pytest.raises(FigureError):
+        render_figure(spec, fmt="png")
+
+
+def test_jpg_format_produces_a_valid_jpeg():
+    '''"jpg" is the name users know; matplotlib only knows "jpeg" (alias, see
+    `_MPL_FORMAT`).'''
+    spec = FigureSpec(kind="bar", categories=["a", "b"],
+                      series=[Series(name="x", values=[1, 2])])
+    data = render_figure(spec, fmt="jpg")
+    assert data[:3] == b"\xff\xd8\xff"  # JPEG signature
+
+
+def test_unknown_format_raises_figure_error():
+    spec = FigureSpec(kind="bar", categories=["a"],
+                      series=[Series(name="x", values=[1])])
+    with pytest.raises(FigureError):
+        render_figure(spec, fmt="gif")
+
+
+def test_no_series_raises_figure_error():
+    spec = FigureSpec(kind="bar", categories=["a"], series=[])
+    with pytest.raises(FigureError):
+        render_figure(spec, fmt="png")
+
+
+def test_mismatched_values_categories_length_raises_figure_error():
+    """A series of 2 values for 3 categories is broken data: the figure must
+    not build itself on a wrong alignment."""
+    spec = FigureSpec(
+        kind="bar", categories=["2020", "2021", "2022"],
+        series=[Series(name="Documents", values=[10, 15])],
+    )
+    with pytest.raises(FigureError):
+        render_figure(spec, fmt="png")
+
+
+def test_scatter_without_points_raises_figure_error():
+    spec = FigureSpec(kind="scatter", series=[Series(name="x", points=None)])
+    with pytest.raises(FigureError):
+        render_figure(spec, fmt="png")
+
+
+def test_svg_is_vector_text():
+    spec = FigureSpec(kind="bar", categories=["a"],
+                      series=[Series(name="x", values=[1])])
+    data = render_figure(spec, fmt="svg")
+    assert data.strip().startswith(b"<?xml") or data.strip().startswith(b"<svg")
+
+
+def test_categorical_colours_in_valid_order():
+    """The first series carries the first colour of the validated ramp, never a
+    colour matplotlib picks."""
+    from bibliominer_analysis.figures.palette import CATEGORICAL_LIGHT
+
+    spec = FigureSpec(
+        kind="bar", categories=["a"],
+        series=[Series(name="x", values=[1])], mode="light",
+    )
+    # SVG rendering: the rectangle's colour appears as text, checkable without
+    # decoding a PNG.
+    svg = render_figure(spec, fmt="svg").decode("utf-8", errors="ignore")
+    assert CATEGORICAL_LIGHT[0].lower() in svg.lower()
+
+
+def test_logarithmic_axes_for_zipf():
+    """Zipf is read in log-log: the option must change the scale, not raise."""
+    spec = FigureSpec(kind="scatter", x_log=True, y_log=True,
+                      series=[Series(name="observed",
+                                     points=[(1, 40), (2, 20), (10, 4), (100, 1)])])
+    from dataclasses import replace
+
+    log_svg = render_figure(spec, fmt="svg")
+    linear_svg = render_figure(replace(spec, x_log=False, y_log=False), fmt="svg")
+    assert log_svg != linear_svg
+
+
+def test_overlapping_point_labels_merged():
+    """Two themes at the same place: a single "first +1" label."""
+    spec = FigureSpec(kind="scatter", series=[Series(
+        name="themes", points=[(0, 50), (0, 50), (1, 60)],
+        labels=["Alpha theme", "Beta theme", "Gamma theme"])])
+    svg = render_figure(spec, fmt="svg").decode("utf-8", errors="ignore")
+    assert "Alpha theme +1" in svg
+    assert "Beta theme" not in svg
+    assert "Gamma theme" in svg
+
+
+def test_many_categories_sparse_ticks():
+    """77 Bradford ranks: the axis does not write 77 labels side by side."""
+    from bibliominer_analysis.figures import render as r
+
+    cats = [str(i) for i in range(1, 78)]
+    spec = FigureSpec(kind="line", categories=cats,
+                      series=[Series(name="cumulative", values=list(range(77)))])
+    fig = r.Figure()
+    ax = fig.add_subplot()
+    r._draw_lines(ax, spec, ["#000000"])
+    ticks = [t.get_text() for t in ax.get_xticklabels()]
+    assert len(ticks) <= r._MAX_X_TICKS + 1
+    assert ticks[0] == "1" and ticks[-1] == "77"

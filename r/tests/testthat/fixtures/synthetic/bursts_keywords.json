@@ -1,0 +1,1 @@
+{"__df__": ["term", "documents", "start", "end", "strength", "documents_in_burst"], "data": {"term": ["feature selection", "requirements engineering"], "documents": [29, 25], "start": [2015, 2021], "end": [2018, 2022], "strength": [4.75, 3.57], "documents_in_burst": [13, 12]}}

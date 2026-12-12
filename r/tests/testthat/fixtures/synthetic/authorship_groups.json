@@ -1,0 +1,1 @@
+{"__df__": ["group", "min_authors", "documents", "share", "citations", "citations_per_document"], "data": {"group": ["1 author", "2 authors", "3 authors", "4+ authors"], "min_authors": [1, 2, 3, 4], "documents": [27, 38, 63, 52], "share": [15.0, 21.1, 35.0, 28.9], "citations": [173, 275, 469, 425], "citations_per_document": [6.41, 7.24, 7.44, 8.17]}}

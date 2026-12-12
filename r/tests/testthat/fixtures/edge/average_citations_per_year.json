@@ -1,0 +1,1 @@
+{"__df__": ["year", "documents", "mean_citations", "citable_years", "mean_citations_per_year"], "data": {"year": [2020, 2021, 2022, 2023, 2024], "documents": [1, 1, 1, 1, 1], "mean_citations": [0.0, 12.0, 3.0, 0.0, 0.0], "citable_years": [5, 4, 3, 2, 1], "mean_citations_per_year": [0.0, 3.0, 1.0, 0.0, 0.0]}}

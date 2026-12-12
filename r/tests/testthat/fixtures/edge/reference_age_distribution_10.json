@@ -1,0 +1,1 @@
+{"__df__": ["age", "references", "share", "cumulative_share"], "data": {"age": [0, 1, 2, 3, 4, 5, 6], "references": [0, 1, 1, 1, 0, 0, 1], "share": [0.0, 25.0, 25.0, 25.0, 0.0, 0.0, 25.0], "cumulative_share": [0.0, 25.0, 50.0, 75.0, 75.0, 75.0, 100.0]}}

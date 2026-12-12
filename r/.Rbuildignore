@@ -1,0 +1,8 @@
+^LICENSE\.md$
+^tools$
+^\.github$
+^.*\.Rproj$
+^\.Rproj\.user$
+^tests/testthat/fixtures/real
+^Rplots\.pdf$
+^cran-comments\.md$

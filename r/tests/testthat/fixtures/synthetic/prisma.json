@@ -1,0 +1,1 @@
+{"identified": {"Scopus": 180}, "duplicates": 0, "screened": 180, "steps": [{"reason": "Published after 2022", "stage": "screening", "excluded": 79, "remaining": 101}, {"reason": "Not an article", "stage": "screening", "excluded": 41, "remaining": 60}, {"reason": "Off-topic", "stage": "eligibility", "excluded": 1, "remaining": 59}], "included": 59}

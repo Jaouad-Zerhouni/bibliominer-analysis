@@ -1,0 +1,1 @@
+{"__df__": ["scale", "documents", "share", "citations", "citations_per_document"], "data": {"scale": ["Single affiliation", "Local (same city)", "National (same country)", "International"], "documents": [31, 1, 9, 139], "share": [17.2, 0.6, 5.0, 77.2], "citations": [184, 15, 76, 1067], "citations_per_document": [5.94, 15.0, 8.44, 7.68]}}

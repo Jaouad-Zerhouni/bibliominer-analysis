@@ -1,0 +1,1 @@
+{"clusters": {"__df__": ["cluster", "label", "terms", "documents", "centrality", "impact", "mean_year", "top_document", "quadrant"], "data": {"cluster": [], "label": [], "terms": [], "documents": [], "centrality": [], "impact": [], "mean_year": [], "top_document": [], "quadrant": []}}, "medians": {"centrality": 0.0, "impact": 0.0}, "n_documents": 0}
