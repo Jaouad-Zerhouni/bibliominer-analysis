@@ -140,6 +140,15 @@ The world map (`inst/extdata/countries-110m.json`) is Mike Bostock's
 world-atlas, drawn from Natural Earth, under the ISC licence, which travels
 with it (`countries-110m.LICENSE`).
 
+## Citation
+
+An article describing Bibliominer is forthcoming; its reference will be
+given here once it is published. Until then, please cite the package:
+
+> Hosni, M., Zerhouni, J., Medarhri, I., Menaoui, R., & Carrillo de Gea, J. M.
+> (2026). *bibliominerAnalysis* (Version 0.1.0) [Computer software].
+> https://github.com/Jaouad-Zerhouni/bibliominer-analysis
+
 ## Licence
 
 MIT. Authors: Mohamed Hosni, Jaouad Zerhouni, Ibtissam Medarhri, Rachid
