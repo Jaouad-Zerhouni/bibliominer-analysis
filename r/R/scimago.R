@@ -472,12 +472,55 @@ subject_categories <- function(corpus, n = 25, path = NULL) {
   as_result(head_n(out, if (!is.null(n) && n == 0) NULL else n))
 }
 
+# Rao-Stirling diversity over the SCImago categories: sum over i != j of
+# p_i p_j d_ij, a journal's documents divided equally between its categories,
+# d_ij = 1 - cosine of the two categories over the journals of the whole table.
+rao_stirling <- function(corpus, path = NULL) {
+  base <- list(categories = 0L, rao_stirling = NULL, disparity = NULL)
+  e <- scimago_sources(corpus, path)
+  shares <- numeric()
+  for (r in seq_len(nrow(e))) {
+    cats <- py_sort(unique(py_strip(sub("\\s*\\(Q[1-4]\\)\\s*$", "", split_areas(e$categories[r])))))
+    for (cat in cats) {
+      shares[cat] <- (if (is.na(shares[cat])) 0 else shares[cat]) + e$documents[r] / length(cats)
+    }
+  }
+  total <- sum(shares)
+  if (!length(shares) || total <= 0) return(base)
+  cats <- py_sort(names(shares))
+  p <- unname(shares[cats] / total)
+  table <- load_scimago(path)
+  cells <- table$categories
+  parts <- strsplit(ifelse(is.na(cells), "", cells), ";", fixed = TRUE)
+  row <- rep(seq_along(parts), lengths(parts))
+  found <- py_strip(sub("\\s*\\(Q[1-4]\\)\\s*$", "", py_strip(unlist(parts))))
+  keep <- nzchar(found) & found %in% cats
+  hits <- unique(data.frame(category = found[keep], row = row[keep]))
+  journals <- split(hits$row, factor(hits$category, levels = cats))
+  delta <- 0
+  distances <- 0
+  pairs <- 0L
+  k <- length(cats)
+  for (i in seq_len(k - 1L)) for (j in seq.int(i + 1L, length.out = k - i)) {
+    a <- journals[[cats[i]]]
+    b <- journals[[cats[j]]]
+    cos <- if (length(a) && length(b)) length(intersect(a, b)) / sqrt(length(a) * length(b)) else 0
+    d <- 1 - cos
+    delta <- delta + 2 * p[i] * p[j] * d
+    distances <- distances + d
+    pairs <- pairs + 1L
+  }
+  list(categories = k, rao_stirling = py_round(delta, 4),
+       disparity = if (pairs) py_round(distances / pairs, 4) else 0)
+}
+
 #' @rdname scimago_sources
 #' @export
 interdisciplinarity <- function(corpus, path = NULL) {
   check_corpus(corpus)
   base <- list(areas = 0L, shannon = NULL, simpson = NULL, evenness = NULL, top_area = NULL,
-               top_area_share = NULL, coverage = 0)
+               top_area_share = NULL, coverage = 0, categories = 0L, rao_stirling = NULL,
+               disparity = NULL)
   areas <- subject_areas(corpus, path)
   if (!nrow(areas)) return(base)
   counts <- as.numeric(areas$documents)
@@ -486,10 +529,12 @@ interdisciplinarity <- function(corpus, path = NULL) {
   p <- counts / total
   shannon <- -sum(p * log(p))
   k <- length(p)
+  rs <- rao_stirling(corpus, path)
   list(areas = k, shannon = py_round(shannon, 3), simpson = py_round(1 - sum(p^2), 3),
        evenness = if (k > 1) np_round(shannon / log(k), 3) else 0,
        top_area = areas$area[1], top_area_share = areas$share[1],
-       coverage = scimago_coverage(corpus, path)$document_share)
+       coverage = scimago_coverage(corpus, path)$document_share,
+       categories = rs$categories, rao_stirling = rs$rao_stirling, disparity = rs$disparity)
 }
 
 #' @rdname scimago_sources

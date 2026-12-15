@@ -4,6 +4,11 @@
   everything.
 - Lorenz curve: where the inequality lies; the Gini summarises it.
 - CR4 / CR10: share of the top 4 and top 10.
+- HHI (Herfindahl-Hirschman): ``Σ sᵢ²``, sᵢ the share of entity i, from
+  1/n (all equal) to 1 (a single entity); ``1/HHI`` is the number of
+  equally productive entities that would give the same concentration.
+- Pareto: the share of the most productive 20 %, and the share of entities
+  needed to reach 80 % of the output (20 % under the "80/20 rule").
 
 Lotka (`laws.py`) tests a power law; here the distribution is measured.
 """
@@ -96,11 +101,15 @@ def concentration(corpus, unit: str = "authors") -> Dict[str, Any]:
 
     Returns: ``unit``, ``entities``, ``documents``, ``gini``, ``cr4``,
     ``cr10``, ``top_share_10pct`` (the share of the 10 % most active),
-    ``lorenz`` (list of points).
+    ``top_share_20pct`` (of the 20 % most active), ``entities_for_80pct``
+    (the % of entities producing 80 % of the output), ``hhi``,
+    ``hhi_equivalent`` (1/HHI), ``lorenz`` (list of points).
     """
     s = _series(corpus, unit)
     empty = {"unit": unit, "entities": 0, "documents": 0, "gini": None,
              "cr4": None, "cr10": None, "top_share_10pct": None,
+             "top_share_20pct": None, "entities_for_80pct": None,
+             "hhi": None, "hhi_equivalent": None,
              "lorenz": lorenz([]).to_dict("records")}
     if s.empty:
         return empty
@@ -112,6 +121,10 @@ def concentration(corpus, unit: str = "authors") -> Dict[str, Any]:
 
     n = values.size
     top10pct = max(1, int(round(0.1 * n)))
+    top20pct = max(1, int(round(0.2 * n)))
+    shares = values / total
+    hhi = float(np.sum(shares * shares))
+    reach = int(np.argmax(np.cumsum(values) >= 0.8 * total)) + 1
     return {
         "unit": unit,
         "entities": int(n),
@@ -120,6 +133,10 @@ def concentration(corpus, unit: str = "authors") -> Dict[str, Any]:
         "cr4": round(100.0 * values[:4].sum() / total, 1),
         "cr10": round(100.0 * values[:10].sum() / total, 1),
         "top_share_10pct": round(100.0 * values[:top10pct].sum() / total, 1),
+        "top_share_20pct": round(100.0 * values[:top20pct].sum() / total, 1),
+        "entities_for_80pct": round(100.0 * reach / n, 1),
+        "hhi": round(hhi, 4),
+        "hhi_equivalent": round(1.0 / hhi, 2),
         "lorenz": lorenz(values).to_dict("records"),
     }
 
@@ -128,10 +145,12 @@ def concentration_summary(corpus) -> pd.DataFrame:
     """The concentration measures, one row per dimension.
 
     Columns: ``unit``, ``entities``, ``documents``, ``gini``, ``cr4``,
-    ``cr10``, ``top_share_10pct``.
+    ``cr10``, ``top_share_10pct``, ``top_share_20pct``,
+    ``entities_for_80pct``, ``hhi``, ``hhi_equivalent``.
     """
     cols = ["unit", "entities", "documents", "gini", "cr4", "cr10",
-            "top_share_10pct"]
+            "top_share_10pct", "top_share_20pct", "entities_for_80pct", "hhi",
+            "hhi_equivalent"]
     rows = []
     for unit in UNITS:
         r = concentration(corpus, unit)

@@ -40,6 +40,10 @@ TOPICS = ["effort estimation", "machine learning", "ensemble learning", "deep le
           "requirements engineering", "mobile health", "cloud computing", "explainability",
           "transfer learning", "random forest", "support vector machines", "clustering"]
 DOC_TYPES = [("Article", 0.55), ("Conference Paper", 0.35), ("Review", 0.06), ("Book Chapter", 0.04)]
+#: Invented funders, in the Funding Details form: "Name, ACRONYM (grant)".
+FUNDERS = ["Northern Research Council, NRC", "Ministry of Digital Affairs",
+           "Coastal Science Foundation, CSF", "European Grants Office, EGO",
+           "Valley Institute Endowment"]
 OPEN_ACCESS = ["", "", "All Open Access; Gold Open Access", "All Open Access; Green Open Access"]
 
 
@@ -144,6 +148,16 @@ def build(n_docs: int = 180, seed: int = SEED) -> list:
             "Source": "Scopus",
             "EID": d["eid"],
         })
+    # Funding drawn from a generator of its own: the columns above stay as
+    # they were before funding was added.
+    frng = random.Random(seed + 1)
+    for row in rows:
+        k = frng.choice((0, 0, 0, 1, 1, 2))
+        names = frng.sample(FUNDERS, k)
+        row["Funding Details"] = "; ".join(
+            "%s (%d)" % (f, frng.randint(10000, 99999)) for f in names)
+        thanked = bool(names) or frng.random() < 0.1
+        row["Funding Texts"] = "This work was supported by a research grant." if thanked else ""
     return rows
 
 

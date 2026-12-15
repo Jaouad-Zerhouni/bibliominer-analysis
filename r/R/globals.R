@@ -12,7 +12,7 @@ utils::globalVariables(c(
   "item.y", "k", "key", "keyword", "label", "lat", "lc_gc_ratio",
   "local_citations_per_year", "lon", "lw", "ly", "map_name", "matched_by",
   "max_in_one_document", "mca", "mca_ratio", "mcp", "mcp_ratio", "mean_", "mean_citations",
-  "mean_citations_per_year", "n", "name", "note", "occurrences", "open_access", "org",
+  "mean_citations_per_year", "n", "n_authors", "name", "activity_index", "rsi", "note", "occurrences", "open_access", "org",
   "own", "parent", "parent1", "parent_documents", "person", "position", "predicted",
   "quartile", "r", "r.x", "r.y", "ref", "ref_authors", "ref_doi", "ref_title", "ref_year",
   "right", "sca", "scopus_id", "scp", "self", "self_rate", "series", "share", "size",

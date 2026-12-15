@@ -222,3 +222,72 @@ def authorship_groups(corpus) -> pd.DataFrame:
             "citations_per_document": round(cites / n, 2) if n else 0.0,
         })
     return pd.DataFrame(rows, columns=cols)
+
+
+#: The columns of `collaboration_over_time`.
+COLLABORATION_YEAR_COLUMNS = ["year", "documents", "single_authored", "authors_per_document",
+                              "degree_of_collaboration", "collaborative_coefficient",
+                              "international_documents", "international_share"]
+
+
+def collaboration_over_time(corpus) -> pd.DataFrame:
+    """The collaboration of each publication year.
+
+    Columns: ``year``; ``documents``, those with at least one author;
+    ``single_authored``; ``authors_per_document`` (Lawani's CI of the year);
+    ``degree_of_collaboration`` (Subramanyam); ``collaborative_coefficient``
+    (Ajiferuke); ``international_documents``, signed from two countries or
+    more, and ``international_share``, their percentage of the year's
+    documents with a known country. Every year between the first and the
+    last, empty ones included (their indicators empty).
+    """
+    per_doc = _authors_per_doc(corpus)
+    years = pd.to_numeric(corpus.documents["year"], errors="coerce")
+    docs = pd.DataFrame({"eid": corpus.documents["eid"], "year": years}).dropna()
+    if docs.empty:
+        return pd.DataFrame(columns=COLLABORATION_YEAR_COLUMNS)
+    aff = corpus.affiliations
+    aff = aff[aff["country"].notna() & (aff["country"].map(str).str.strip() != "")]
+    countries = aff.groupby("eid")["country"].nunique()
+    rows = []
+    for y in range(int(docs["year"].min()), int(docs["year"].max()) + 1):
+        eids = docs.loc[docs["year"] == y, "eid"]
+        a = per_doc.reindex(eids).dropna().to_numpy(dtype=float)
+        c = countries.reindex(eids).dropna()
+        n = int(a.size)
+        intl = int((c > 1).sum())
+        rows.append({
+            "year": y, "documents": n,
+            "single_authored": int((a == 1).sum()),
+            "authors_per_document": round(float(a.mean()), 2) if n else None,
+            "degree_of_collaboration": round(float((a > 1).sum()) / n, 4) if n else None,
+            "collaborative_coefficient": round(float(1 - (1 / a).sum() / n), 4) if n else None,
+            "international_documents": intl,
+            "international_share": round(100 * intl / len(c), 1) if len(c) else None,
+        })
+    return pd.DataFrame(rows, columns=COLLABORATION_YEAR_COLUMNS)
+
+
+#: The values of ``Corpus.filter(collaboration=...)``.
+COLLABORATION_KINDS = ("single", "national", "international")
+
+
+def collaboration_kinds(corpus) -> Dict[str, str]:
+    """eid -> the document's collaboration: ``"international"`` (affiliations in two
+    countries or more, whatever the number of authors), ``"single"`` (one author),
+    ``"national"`` (several authors, at most one country known). A document without any
+    author and in fewer than two countries has no kind."""
+    from .people import authors_per_document
+    per_doc = authors_per_document(corpus)
+    aff = corpus.affiliations
+    aff = aff[aff["country"].notna() & (aff["country"].map(str).str.strip() != "")]
+    countries = aff.groupby("eid")["country"].nunique()
+    out: Dict[str, str] = {}
+    for eid in corpus.documents["eid"]:
+        if countries.get(eid, 0) >= 2:
+            out[eid] = "international"
+        elif per_doc.get(eid, 0) == 1:
+            out[eid] = "single"
+        elif per_doc.get(eid, 0) >= 2:
+            out[eid] = "national"
+    return out

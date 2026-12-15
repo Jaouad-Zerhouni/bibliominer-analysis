@@ -94,7 +94,7 @@ bursts <- function(corpus, field = "keywords", n = 25, min_documents = 3, s = 2,
     first <- py_strip(vapply(strsplit(ifelse(is.na(r$authors), "", r$authors), ",", fixed = TRUE),
                              function(p) if (length(p)) p[1] else "", character(1)))
     text <- paste0(first, " (", ifelse(is.na(r$year), "?", sprintf("%d", r$year)), ") \u00b7 ",
-                   substr(ifelse(is.na(r$title), "", r$title), 1, 70))
+                   short_title(ifelse(is.na(r$title), "", r$title), 90))
     labels <- most_used_by(r$item, text)
     items <- r[, c("eid", "item")]
   } else {
@@ -136,4 +136,11 @@ bursts <- function(corpus, field = "keywords", n = 25, min_documents = 3, s = 2,
   out <- data.table::rbindlist(rows)
   out <- out[py_order(-strength, start, term)]
   as_result(head_n(out, if (!is.null(n) && n == 0) NULL else n))
+}
+
+# A title cut at `limit` characters, the cut marked with an ellipsis.
+short_title <- function(x, limit) {
+  long <- nchar(x) > limit
+  x[long] <- paste0(sub("\\s+$", "", substr(x[long], 1, limit - 1)), "\u2026")
+  x
 }

@@ -1,1 +1,1 @@
-{"areas": 3, "shannon": 1.011, "simpson": 0.611, "evenness": 0.921, "top_area": "Engineering", "top_area_share": 60.0, "coverage": 60.0}
+{"areas": 3, "shannon": 1.011, "simpson": 0.611, "evenness": 0.921, "top_area": "Engineering", "top_area_share": 60.0, "coverage": 60.0, "categories": 3, "rao_stirling": 0.3272, "disparity": 0.6461}

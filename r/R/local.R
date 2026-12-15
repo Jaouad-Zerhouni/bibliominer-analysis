@@ -208,7 +208,8 @@ historiograph <- function(corpus, n = 25) {
   keep <- d[local_citations > 0]
   keep <- utils::head(keep[py_order(-local_citations, -global_citations, eid)], n)
   if (!nrow(keep)) {
-    return(list(nodes = data.frame(), edges = data.frame(), n_nodes = 0L, n_edges = 0L))
+    return(list(nodes = data.frame(), edges = data.frame(), n_nodes = 0L, n_edges = 0L,
+                directed = TRUE))
   }
   keep[, label := short_labels(keep)]
   edges <- pairs[pairs$citing %in% keep$eid & pairs$cited %in% keep$eid, ]
@@ -218,7 +219,7 @@ historiograph <- function(corpus, n = 25) {
                       stringsAsFactors = FALSE)
   list(nodes = nodes,
        edges = data.frame(source = edges$citing, target = edges$cited, stringsAsFactors = FALSE),
-       n_nodes = nrow(nodes), n_edges = nrow(edges))
+       n_nodes = nrow(nodes), n_edges = nrow(edges), directed = TRUE)
 }
 
 CITATION_UNITS <- c("documents", "authors", "sources", "countries", "institutions")
@@ -254,19 +255,19 @@ citation_network <- function(corpus, unit = "sources", top_n = 40, min_weight = 
                              level = "parent") {
   check_corpus(corpus)
   pairs <- data.table::as.data.table(citation_pairs(corpus))
-  if (!nrow(pairs)) return(empty_graph())
+  if (!nrow(pairs)) return(c(empty_graph(), list(directed = TRUE)))
   members <- unit_members(corpus, unit, level)
-  if (is.null(members) || !nrow(members)) return(empty_graph())
+  if (is.null(members) || !nrow(members)) return(c(empty_graph(), list(directed = TRUE)))
   f <- merge(pairs[, c("citing", "cited")], members, by.x = "citing", by.y = "eid",
              allow.cartesian = TRUE)
   f <- merge(f, members, by.x = "cited", by.y = "eid", allow.cartesian = TRUE)
   f <- f[v.x != v.y]
-  if (!nrow(f)) return(empty_graph())
+  if (!nrow(f)) return(c(empty_graph(), list(directed = TRUE)))
   flows <- f[, list(w = .N), by = list(a = v.x, b = v.y)]
   weight_of <- tapply(c(flows$w, flows$w), c(flows$a, flows$b), sum)
   keep <- top_keys(weight_of, top_n)
   edges <- flows[w >= min_weight & a %in% keep & b %in% keep]
-  if (!nrow(edges)) return(empty_graph())
+  if (!nrow(edges)) return(c(empty_graph(), list(directed = TRUE)))
   linked <- unique(c(edges$a, edges$b))
   linked <- linked[py_order(-as.numeric(weight_of[linked]), linked)]
   labels <- linked
@@ -283,5 +284,5 @@ citation_network <- function(corpus, unit = "sources", top_n = 40, min_weight = 
                   stringsAsFactors = FALSE)
   e <- e[py_order(-e$weight, e$source, e$target), ]
   rownames(e) <- NULL
-  list(nodes = nodes, edges = e, n_nodes = nrow(nodes), n_edges = nrow(e))
+  list(nodes = nodes, edges = e, n_nodes = nrow(nodes), n_edges = nrow(e), directed = TRUE)
 }

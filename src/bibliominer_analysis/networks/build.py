@@ -295,6 +295,10 @@ def bibliographic_coupling(corpus, top_n: int = 50, min_weight: int = 2,
         node["link_strength"] = int(strength.get(e, 0))
         node["references"] = int(n_refs.get(e, 0))
         node["citations"] = int(cites.get(e, 0))
+    # Two documents share at most as many references as the shorter list holds:
+    # the similarity measures divide by the references, never by the size
+    # chosen in `select` (citations would give a Salton index above 1).
+    graph["normalize_by"] = "references"
     return graph
 
 

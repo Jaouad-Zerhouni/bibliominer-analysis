@@ -22,6 +22,10 @@ Terms = Union[str, Iterable[str]]
 Topics = Union[Mapping[str, Terms], Iterable[str]]
 
 
+#: The country or city a name is qualified with, at its end: " (United States)".
+_QUALIFIER = r"\s*\([^()]*\)\s*$"
+
+
 def _as_list(terms: Terms) -> List[str]:
     return [terms] if isinstance(terms, str) else [str(t) for t in terms]
 
@@ -50,7 +54,10 @@ def documents_with_authors(corpus, authors: Terms) -> Set[str]:
 
 
 def documents_with_institutions(corpus, institutions: Terms) -> Set[str]:
-    """The documents with one of ``institutions``, as parent (1 or 2) or unit."""
+    """The documents with one of ``institutions``, as parent (1 or 2) or unit.
+
+    A name the cleaning qualified with its country, "Deloitte (United States)",
+    is also found by its plain name, "Deloitte"."""
     from ..io.thesaurus import loose_key
     wanted = {loose_key(i) for i in _as_list(institutions)}
     f = corpus.affiliations
@@ -59,7 +66,9 @@ def documents_with_institutions(corpus, institutions: Terms) -> Set[str]:
     hit = pd.Series(False, index=f.index)
     for col in ("parent1", "parent2", "subparent"):
         if col in f.columns:
-            hit |= f[col].fillna("").map(loose_key).isin(wanted)
+            names = f[col].fillna("")
+            hit |= names.map(loose_key).isin(wanted)
+            hit |= names.str.replace(_QUALIFIER, "", regex=True).map(loose_key).isin(wanted)
     return set(f.loc[hit, "eid"])
 
 
@@ -89,7 +98,7 @@ def documents_with_text(corpus, terms: Terms,
     (title, abstract, author keywords)."""
     match = text_matcher(_as_list(terms))
     texts = _texts(corpus, tuple(fields))
-    return set(texts.index[texts.map(match)])
+    return set(texts.index[texts.map(match).astype(bool)])
 
 
 def _topic_terms(topics: Topics) -> Dict[str, List[str]]:

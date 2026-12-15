@@ -120,7 +120,9 @@ def communities(G, resolution: float = 1.0, algorithm: str = "louvain") -> List[
 def normalize(graph: Dict[str, Any], method: str = "association") -> Dict[str, Any]:
     """Reweights the links by a similarity measure.
 
-    With ``c_ij`` the co-occurrence and ``s_i`` the total of entity *i*:
+    With ``c_ij`` the co-occurrence and ``s_i`` the total of entity *i*
+    (its ``occurrences``, or the node field the graph names in
+    ``normalize_by``: the references of a document in bibliographic coupling):
 
     - ``association``: c_ij / (s_i · s_j), the association strength;
     - ``jaccard``: c_ij / (s_i + s_j - c_ij);
@@ -135,7 +137,8 @@ def normalize(graph: Dict[str, Any], method: str = "association") -> Dict[str, A
     if method not in NORMALIZATIONS:
         raise ValueError(f"unknown normalization {method!r}: use {', '.join(NORMALIZATIONS)}")
 
-    totals = {n["id"]: float(n.get("occurrences", 0) or 0) for n in graph["nodes"]}
+    field = graph.get("normalize_by") or "occurrences"
+    totals = {n["id"]: float(n.get(field, 0) or 0) for n in graph["nodes"]}
     # A node without a total (a graph built elsewhere) uses its total link weight.
     strength: Dict[Any, float] = {}
     for e in graph["edges"]:
@@ -231,7 +234,7 @@ def annotate(graph: Dict[str, Any], communities: bool = True,
         "closeness": round(closeness.get(node["id"], 0.0), 4),
         "pagerank": round(pagerank.get(node["id"], 0.0), 5),
         "eigenvector": round(float(eigen.get(node["id"], 0.0)), 4),
-        "clustering": round(clustering.get(node["id"], 0.0), 4),
+        "clustering": round(float(clustering.get(node["id"], 0.0)), 4),
         **({"community": membership.get(node["id"], 0),
             "community_label": names.get(membership.get(node["id"], 0), "")}
            if communities else {}),
@@ -832,6 +835,11 @@ def density_grid(graph: Dict[str, Any], coords: Dict[str, list],
 
     lo, hi = P.min(axis=0), P.max(axis=0)
     span = np.maximum(hi - lo, 1e-9)
+    # Nodes on a line (three countries in a star) would give a strip: each
+    # side spans at least 60 % of the other.
+    centre = (lo + hi) / 2.0
+    span = np.maximum(span, 0.6 * span.max())
+    lo, hi = centre - span / 2.0, centre + span / 2.0
     # A margin, so that the nodes at the edge are not cut.
     lo, hi = lo - 0.08 * span, hi + 0.08 * span
 

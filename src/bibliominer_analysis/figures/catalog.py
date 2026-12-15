@@ -28,6 +28,7 @@ from .charts import (render_bursts, render_dendrogram, render_density_map, rende
                      render_thematic_evolution, render_thematic_map, render_three_fields,
                      render_treemap, render_trend_topics, render_word_cloud)
 from .network import render_network
+from .palette import target_width, width_inches
 from .render import FigureSpec, Series, render_figure
 from .world import render_world_map
 
@@ -115,22 +116,72 @@ def _empty(table: Optional[pd.DataFrame], *columns: str) -> bool:
 
 
 def hbar(table, label: str, values: Union[str, List[str]], n: Optional[int] = None,
-         value_label: str = "") -> Optional[FigureSpec]:
-    """A ranking: horizontal bars, the first at the top."""
+         value_label: str = "", sort: bool = True) -> Optional[FigureSpec]:
+    """A ranking: horizontal bars, the first at the top (``sort=False``: in
+    the table's order)."""
     values = [values] if isinstance(values, str) else values
     if _empty(table, label, values[0]):
         return None
-    t = table.sort_values(values[0], ascending=False, kind="stable")
+    t = table.sort_values(values[0], ascending=False, kind="stable") if sort else table
     t = t.head(n) if n else t
     return FigureSpec(kind="bar", orientation="horizontal",
                       categories=[str(x) for x in t[label]],
                       series=[Series(name=axis(v), values=_num(t[v])) for v in values if v in t],
                       x_label=value_label or axis(values[0]), y_label=axis(label),
-                      height_in=max(3.6, 0.32 * len(t) * max(1, len(values) * 0.7) + 1.2))
+                      # A page holds about 9 inches: a longer list would be unreadable.
+                      height_in=min(9.0, max(3.6, 0.3 * len(t) * max(1, len(values) * 0.6)
+                                             + 1.2)))
+
+
+def _stacked(spec: Optional[FigureSpec]) -> Optional[FigureSpec]:
+    """SCP and MCP are the two parts of a country's documents: one bar each,
+    one after the other, of a single bar per country."""
+    if spec is not None:
+        spec.stacked = True
+        spec.height_in = min(9.0, max(3.6, 0.3 * len(spec.categories or []) + 1.2))
+    return spec
+
+
+def _compared(table, n: int):
+    """The `n` values most present in the two periods or groups together: each
+    period's top `n` makes up to twice as many rows."""
+    if table is None or table.empty:
+        return table
+    total = table["documents_first"] + table["documents_second"]
+    order = total.reset_index(drop=True).sort_values(ascending=False, kind="stable").index
+    return table.iloc[order].head(n)
+
+
+def _every_year(table, cat: str, fill: Optional[float]):
+    """On a year axis every year between the first and the last keeps its
+    place: a year without data would otherwise vanish, and 2010 to 2013 look
+    like one year. Missing counts are `fill` (0), missing rates a gap (None)."""
+    if cat != "year" or table is None or table.empty or "year" not in table:
+        return table
+    years = pd.to_numeric(table["year"], errors="coerce")
+    if years.isna().any() or years.duplicated().any():
+        return table
+    t = table.assign(year=years.astype(int)).set_index("year")
+    t = t.reindex(range(int(years.min()), int(years.max()) + 1))
+    if fill is not None:
+        numeric = t.select_dtypes("number").columns
+        t[numeric] = t[numeric].fillna(fill)
+    return t.reset_index()
+
+
+def _cited_years(table, share: float = 0.01):
+    """RPYS without its long empty past: the axis starts at the year by which
+    1 % of the references are published (the table keeps every year)."""
+    if table is None or table.empty:
+        return table
+    cumulative = table["references"].cumsum()
+    start = int((cumulative < share * cumulative.iloc[-1]).sum())
+    return table.iloc[start:]
 
 
 def vbar(table, cat: str, values: List[str], y_label: str = "") -> Optional[FigureSpec]:
     """Vertical bars, one series per column."""
+    table = _every_year(table, cat, 0)
     cols = [v for v in values if table is not None and v in table]
     if _empty(table, cat) or not cols:
         return None
@@ -140,6 +191,7 @@ def vbar(table, cat: str, values: List[str], y_label: str = "") -> Optional[Figu
 
 
 def lines(table, cat: str, values: List[str], y_label: str = "") -> Optional[FigureSpec]:
+    table = _every_year(table, cat, None)
     cols = [v for v in values if table is not None and v in table]
     if _empty(table, cat) or not cols:
         return None
@@ -163,16 +215,27 @@ def mixed(table, cat: str, bars: List[str], trend: List[str],
                       x_label=axis(cat), y_label=y_label or series[0].name)
 
 
+#: Lines one figure can tell apart: the categorical palette's hues.
+MAX_LINES = 8
+
+
 def over_time(table, entity: str, value: str = "documents", top: int = 8,
               y_label: str = "") -> Optional[FigureSpec]:
-    """A long table (entity, year, value) -> one line per leading entity."""
+    """A long table (entity, year, value) -> one line per leading entity, at
+    most eight: the palette has eight hues, and a ninth line would repeat one."""
     if _empty(table, entity, "year", value):
         return None
+    top = min(top, MAX_LINES)
     leaders = (table.groupby(entity)[value].sum().sort_values(ascending=False, kind="stable")
                .head(top).index.tolist())
     wide = (table[table[entity].isin(leaders)]
             .pivot_table(index="year", columns=entity, values=value, aggfunc="sum")
             .fillna(0).sort_index())
+    years = pd.to_numeric(pd.Series(wide.index), errors="coerce")
+    if len(wide) and years.notna().all():
+        # Every year keeps its place on the axis, at 0 when nothing was published.
+        wide.index = years.astype(int)
+        wide = wide.reindex(range(int(years.min()), int(years.max()) + 1), fill_value=0)
     return FigureSpec(kind="line", categories=[str(y) for y in wide.index],
                       series=[Series(name=str(e), values=_num(wide[e])) for e in leaders if e in wide],
                       x_label="Year", y_label=y_label or axis(value))
@@ -207,7 +270,7 @@ NETWORK_LABELS = {"label_top": 15, "label_chars": 28}
 
 def _network(graph_of: Callable[[], Dict[str, Any]], title: str,
              size_by: str = "occurrences", label_top: int = 15, label_chars: int = 28,
-             directed: bool = False) -> Optional[Renderer]:
+             directed: bool = False, chronological: bool = False) -> Optional[Renderer]:
     """A network figure. Asked as ``graphml`` or ``gexf`` (``path="x.gexf"``),
     the network file is written instead, with the figure's positions and
     communities (see `networks.export`)."""
@@ -219,8 +282,12 @@ def _network(graph_of: Callable[[], Dict[str, Any]], title: str,
         from ..networks.export import FORMATS, network_bytes
         if fmt in FORMATS:
             return network_bytes(graph, fmt, directed=directed)
+        from .network import chronological_layout
         return render_network(graph, title=title, fmt=fmt, dpi=dpi, size_by=size_by,
-                              label_top=label_top, label_chars=label_chars)
+                              label_top=label_top, label_chars=label_chars,
+                              directed=directed,
+                              coords=chronological_layout(graph) if chronological else None,
+                              year_axis=chronological)
     return draw
 
 
@@ -314,12 +381,25 @@ _add("price-index", "Price index by year", "Corpus profile",
 _add("reference-ages", "Age of cited references", "Corpus profile",
      lambda c, max_age: vbar(c.reference_age_distribution(max_age), "age", ["references"]),
      "reference_age_distribution(max_age)", max_age=40)
-_add("lorenz", "Lorenz curve", "Corpus profile",
-     lambda c, unit: points({"Lorenz": pd.DataFrame(c.concentration(unit)["lorenz"])},
-                            "population_share", "value_share",
-                            x_label=f"Cumulative share of {unit}",
-                            y_label="Cumulative share of documents"),
-     "concentration(unit)", unit="authors")
+def _lorenz(c, unit: str) -> Optional[FigureSpec]:
+    """The Lorenz curve as a line, the diagonal of equality dashed, and the
+    Gini coefficient in the legend."""
+    result = c.concentration(unit)
+    t = pd.DataFrame(result["lorenz"])
+    if t.empty:
+        return None
+    gini = result.get("gini")
+    name = "Lorenz curve" + (" (Gini %.2f)" % gini if gini is not None else "")
+    return FigureSpec(
+        kind="scatter",
+        series=[Series(name=name, kind="line",
+                       points=list(zip(_num(t["population_share"]), _num(t["value_share"])))),
+                Series(name="Equality", kind="reference", points=[(0.0, 0.0), (100.0, 100.0)])],
+        x_label=f"Cumulative share of {unit} (%)",
+        y_label="Cumulative share of documents (%)")
+
+
+_add("lorenz", "Lorenz curve", "Corpus profile", _lorenz, "concentration(unit)", unit="authors")
 _add("self-citation-authors", "Self-citations by author", "Corpus profile",
      lambda c, n: hbar(c.authors_self_citation(n), "author",
                        ["self_citations", "external_citations"], value_label="Citations"),
@@ -365,11 +445,22 @@ for _level, _who in (("parent", "institutions"), ("subparent", "units")):
 _add("documents-by-affiliation-count", "Documents by number of affiliations", "Institutions",
      lambda c: vbar(c.documents_by_affiliation_count(), "affiliations", ["documents"]),
      "documents_by_affiliation_count()")
+def _ranked_journals(table):
+    """A quartile figure needs journals found in a SCImago list: with none,
+    every document is "Not indexed" and the figure would only mislead."""
+    if table is not None and not table.empty and \
+            (table.loc[table["quartile"] != "Not indexed", "documents"] > 0).any():
+        return table
+    raise ValueError("No journal of the corpus is in a SCImago list: install one with "
+                     "install_scimago(path) to draw the quartiles.")
+
+
 _add("scimago-quartiles", "SCImago quartiles", "Sources",
-     lambda c: vbar(c.quartile_distribution(), "quartile", ["documents"]),
+     lambda c: vbar(_ranked_journals(c.quartile_distribution()), "quartile", ["documents"]),
      "quartile_distribution()")
 _add("quartiles-over-time", "SCImago quartiles over time", "Sources",
-     lambda c: over_time(c.quartile_over_time(), "quartile", top=5), "quartile_over_time()")
+     lambda c: over_time(_ranked_journals(c.quartile_over_time()), "quartile", top=5),
+     "quartile_over_time()")
 _add("source-impact", "Sources ranked by h-index", "Sources",
      lambda c, n: hbar(c.sources_impact(n), "source", "h_index"), "sources_impact(n)", n=15)
 _add("sources-over-time", "Sources over time", "Sources",
@@ -405,25 +496,27 @@ def _collaboration_links(c, top_n: int, min_weight: int):
 _add("country-map", "Country map", "Countries",
      lambda c, value, scale, classes: _world(_country_values(c, value), axis(value),
                                              scale=scale, classes=classes),
-     "country_map()", value="documents", scale="linear", classes=5)
+     "country_map()", value="documents", scale="log", classes=5)
 _add("collaboration-map", "International collaboration map", "Countries",
      lambda c, top_n, min_weight: _world(_country_values(c, "documents"), "Documents",
                                          links=_collaboration_links(c, top_n, min_weight)),
      "country_map(), co_country(top_n, min_weight)", top_n=60, min_weight=1)
 _add("scp-mcp", "First author's country: SCP / MCP", "Countries",
-     lambda c, n: hbar(c.first_author_countries(n), "country", ["scp", "mcp"],
-                       value_label="Documents"),
+     lambda c, n: _stacked(hbar(c.first_author_countries(n), "country", ["scp", "mcp"],
+                                value_label="Documents")),
      "first_author_countries(n)", n=20)
 _add("corresponding-author-countries", "Corresponding author's country: SCP / MCP",
      "Countries",
-     lambda c, n: hbar(c.corresponding_author_countries(n), "country", ["scp", "mcp"],
-                       value_label="Documents"),
+     lambda c, n: _stacked(hbar(c.corresponding_author_countries(n), "country", ["scp", "mcp"],
+                                value_label="Documents")),
      "corresponding_author_countries(n)", n=20)
 
 # Impact
 _add("local-cited-documents", "Most locally cited documents", "Local impact",
-     lambda c, n: hbar(c.most_local_cited_documents(n), "label",
-                       ["local_citations", "global_citations"], value_label="Citations"),
+     # Local citations only: the global ones, often ten times larger, would
+     # flatten them on a shared axis.
+     lambda c, n: hbar(c.most_local_cited_documents(n), "label", "local_citations",
+                       value_label="Local citations"),
      "most_local_cited_documents(n)", n=20)
 _add("local-cited-authors", "Most locally cited authors", "Local impact",
      lambda c, n: hbar(c.most_local_cited_authors(n), "author", "local_citations"),
@@ -431,13 +524,26 @@ _add("local-cited-authors", "Most locally cited authors", "Local impact",
 _add("historiograph", "Historiograph", "Local impact",
      lambda c, n, label_top, label_chars: _network(
          lambda: c.historiograph(n), "Historiograph", size_by="local_citations",
-         label_top=label_top, label_chars=label_chars, directed=True),
+         label_top=label_top, label_chars=label_chars, directed=True, chronological=True),
      "historiograph(n)", n=25, **NETWORK_LABELS)
+_add("main-path", "Main path of the local citations", "Local impact",
+     lambda c, label_top, label_chars: _network(
+         lambda: c.main_path(), "Main path", size_by="local_citations",
+         label_top=label_top, label_chars=label_chars, directed=True, chronological=True),
+     "main_path()", **NETWORK_LABELS)
+_add("sleeping-beauties", "Sleeping beauties: beauty coefficient", "Local impact",
+     lambda c, n: hbar(c.sleeping_beauties(n, 3), "label", "beauty",
+                       value_label="Beauty coefficient"),
+     "sleeping_beauties(n, 3)", n=15)
+_add("disruption", "Disruption index (CD)", "Local impact",
+     lambda c, n: hbar(c.disruption(n), "label", "disruption", value_label="CD index"),
+     "disruption(n)", n=15)
 _add("rpys-counts", "Reference publication year spectroscopy", "Spectroscopy",
-     lambda c: mixed(c.reference_spectroscopy(), "year", ["references"], ["median_5"]),
+     lambda c: mixed(_cited_years(c.reference_spectroscopy()), "year", ["references"],
+                     ["median_5"]),
      "reference_spectroscopy()")
 _add("rpys-deviation", "Deviation from the 5-year median", "Spectroscopy",
-     lambda c: vbar(c.reference_spectroscopy(), "year", ["deviation"]),
+     lambda c: vbar(_cited_years(c.reference_spectroscopy()), "year", ["deviation"]),
      "reference_spectroscopy()")
 _add("rgr", "Relative growth rate", "Indicators",
      lambda c: lines(c.rgr_doubling_time(), "year", ["rgr"]), "rgr_doubling_time()")
@@ -447,6 +553,41 @@ _add("trend-and-projection", "Trend and projection", "Indicators",
      lambda c, horizon, model: lines(c.trend_forecast(horizon, model).get("table"), "year",
                                      ["documents", "fitted"], "Documents"),
      "trend_forecast(horizon, model)", horizon=5, model="linear")
+_add("laws-of-growth", "Laws of growth fitted to the cumulative count", "Indicators",
+     lambda c: lines(c.growth_models()["table"], "year",
+                     ["cumulative", "linear", "exponential", "logistic", "gompertz"],
+                     "Cumulative documents"), "growth_models()")
+_add("top-cited-share", "Share in the 10 % most cited of their year and type", "Documents",
+     lambda c, unit: hbar(c.top_cited_share(unit), {"authors": "author",
+                                                    "institutions": "institution",
+                                                    "countries": "country",
+                                                    "sources": "source"}[unit],
+                          "pp_top", value_label="Documents in the top 10 % (%)"),
+     "top_cited_share(unit)", unit="countries")
+_add("authors-per-document-over-time", "Authors per document over time", "Indicators",
+     lambda c: lines(c.collaboration_over_time(), "year", ["authors_per_document"]),
+     "collaboration_over_time()")
+_add("international-collaboration-over-time", "International collaboration over time",
+     "Indicators",
+     lambda c: lines(c.collaboration_over_time(), "year", ["international_share"],
+                     "Documents from two countries or more (%)"),
+     "collaboration_over_time()")
+def _topic_bars(c, k):
+    spec = hbar(c.topic_model(k)["topics"], "label", "documents", sort=False,
+                value_label="Documents where the topic dominates")
+    if spec is not None:
+        spec.y_label = "Topic"
+    return spec
+
+
+_add("topic-model", "Topics found by NMF in titles and abstracts", "Themes", _topic_bars,
+     "topic_model(k)", k=6)
+_add("funders", "Main funders", "Indicators",
+     lambda c: hbar(c.funders(), "funder", "documents", value_label="Documents"), "funders()")
+_add("funded-share-over-time", "Share of funded documents over time", "Indicators",
+     lambda c: lines(c.funding_summary()["table"], "year", ["funded_share"],
+                     "Funded documents (%)"),
+     "funding_summary()")
 _add("authorship-pattern", "Documents by number of authors", "Indicators",
      lambda c: vbar(c.authorship_pattern(), "authors", ["documents"]), "authorship_pattern()")
 _add("cai-by-period", "Co-authorship index (CAI) by period", "Indicators",
@@ -541,6 +682,11 @@ def _trend(table, label: str) -> Optional[Renderer]:
 _add("thematic-map", "Thematic map", "Thematic map", _thematic_map,
      "thematic_map(top_n, min_weight, kind, exclude=...)", top_n=100, min_weight=2,
      kind="author", exclude=None, labels=3)
+_add("theme-timeline", "Themes of the thematic map over time", "Thematic map",
+     lambda c, top_n, min_weight, kind, exclude: over_time(
+         c.theme_timeline(top_n, min_weight, kind, exclude=exclude), "theme", "documents"),
+     "theme_timeline(top_n, min_weight, kind, exclude=...)", top_n=100, min_weight=2,
+     kind="author", exclude=None)
 _add("topics-over-time", "Topics over time", "Thematic map",
      lambda c, n, per_year, min_documents, kind, exclude: _trend(
          c.trend_topics(n, min_documents, kind, per_year=per_year, exclude=exclude),
@@ -588,10 +734,12 @@ _add("three-fields", "Three-field plot", "Three fields",
      right="sources", n=10)
 
 
-def _heatmap(table: pd.DataFrame, value: str, unit: str = "") -> Optional[Renderer]:
+def _heatmap(table: pd.DataFrame, value: str, unit: str = "",
+             diverging: bool = False) -> Optional[Renderer]:
     if table.empty:
         return None
-    return lambda fmt, dpi: render_heatmap(table, value, unit, fmt=fmt, dpi=dpi)
+    return lambda fmt, dpi: render_heatmap(table, value, unit, fmt=fmt, dpi=dpi,
+                                           diverging=diverging)
 
 
 _add("country-themes", "Countries by themes", "Countries",
@@ -602,20 +750,30 @@ _add("institution-themes", "Institutions by themes", "Institutions",
      lambda c, n_rows, n_columns: _heatmap(
          c.cross_table("institutions", "keywords", n_rows, n_columns), "share", "%"),
      "cross_table('institutions', 'keywords', n_rows, n_columns)", n_rows=10, n_columns=10)
+_add("country-specialization", "Countries' specialisation by theme (RSI)", "Countries",
+     lambda c, n_rows, n_columns: _heatmap(
+         c.specialization("countries", "keywords", n_rows, n_columns), "rsi", diverging=True),
+     "specialization('countries', 'keywords', n_rows, n_columns)", n_rows=10, n_columns=10)
+_add("institution-specialization", "Institutions' specialisation by theme (RSI)",
+     "Institutions",
+     lambda c, n_rows, n_columns: _heatmap(
+         c.specialization("institutions", "keywords", n_rows, n_columns), "rsi",
+         diverging=True),
+     "specialization('institutions', 'keywords', n_rows, n_columns)", n_rows=10, n_columns=10)
 for _unit, _page in (("countries", "Countries"), ("institutions", "Institutions")):
     _add(f"collaboration-matrix-{_unit}", f"Collaboration matrix: {_unit}", _page,
          (lambda u: lambda c, n: _heatmap(c.collaboration_matrix(u, n), "documents"))(_unit),
          f"collaboration_matrix('{_unit}', n)", n=15)
 _add("period-comparison", "Ranking in two periods", "Compare periods",
      lambda c, first, second, field, n: hbar(
-         c.compare_periods(first, second, field, n), "value",
-         ["documents_first", "documents_second"]),
+         _compared(c.compare_periods(first, second, field, n), n), "value",
+         ["documents_first", "documents_second"], sort=False),
      "compare_periods(first, second, field, n)", first=(2015, 2019), second=(2020, 2024),
      field="keywords", n=20)
 _add("group-comparison", "Ranking in two groups", "Compare groups",
      lambda c, first, second, field, n: hbar(
-         c.compare_groups(first, second, field, n), "value",
-         ["documents_first", "documents_second"]),
+         _compared(c.compare_groups(first, second, field, n), n), "value",
+         ["documents_first", "documents_second"], sort=False),
      "compare_groups(first, second, field, n)", first={"doc_types": ["Article"]},
      second={"doc_types": ["Review"]}, field="keywords", n=20)
 
@@ -673,7 +831,10 @@ for _unit in ("sources", "authors", "countries", "institutions", "documents"):
          lambda c, top_n, min_weight, label_top, label_chars, unit=_unit: _network(
              lambda: c.citation_graph(unit, top_n, min_weight), f"{unit.capitalize()} citing {unit}",
              label_top=label_top, label_chars=label_chars, directed=True),
-         f"citation_graph('{_unit}', top_n, min_weight)", top_n=30, min_weight=2,
+         # Two documents cite each other at most once: between documents a link
+         # always weighs 1, and a threshold of 2 would leave the map empty.
+         f"citation_graph('{_unit}', top_n, min_weight)", top_n=30,
+         min_weight=1 if _unit == "documents" else 2,
          **NETWORK_LABELS)
 _add("coupling-map", "Coupling clusters", "Coupling clusters",
      lambda c, top_n, min_weight, impact: points(
@@ -736,11 +897,32 @@ def _styled(spec: FigureSpec, style: Optional[Dict[str, Any]]) -> FigureSpec:
 
 def figure_bytes(corpus, name: str, fmt: Optional[str] = None,
                  path: Union[str, Path, None] = None, dpi: int = 300,
-                 style: Optional[Dict[str, Any]] = None, **options) -> bytes:
+                 style: Optional[Dict[str, Any]] = None, width: Any = None,
+                 **options) -> bytes:
     """The image of a figure; written to ``path`` if given (the format is then
     deduced from the extension). ``style``: the export dialog's settings,
     ``{"kind": "pie", "show_title": True, "subtitle": "Years 2010-2013",
-    "palette": "gradient", "value_labels": True}``."""
+    "palette": "gradient", "value_labels": True}``. ``width``: "single"
+    (90 mm), "double" (190 mm) or millimetres, the journal's column; the
+    height follows and the fonts keep their size in points."""
+    target = width_inches(width)
+    drawn = target
+    for _ in range(5 if target is not None else 0):
+        # Labels and legends outside the frame widen the cropped image: a small
+        # PNG measures the real width, the drawing width is corrected.
+        with target_width(25.4 * drawn):
+            probe = _figure_bytes(corpus, name, "png", None, 72, style, **options)
+        real = int.from_bytes(probe[16:20], "big") / 72   # the PNG header's width
+        if real <= 0 or abs(real - target) <= 0.03:
+            break
+        drawn = drawn * target / real
+    if target is not None:
+        width = 25.4 * drawn
+    with target_width(width):
+        return _figure_bytes(corpus, name, fmt, path, dpi, style, **options)
+
+
+def _figure_bytes(corpus, name, fmt, path, dpi, style, **options) -> bytes:
     fmt = (fmt or (Path(path).suffix.lstrip(".") if path else "") or "png").lower()
     fmt = "jpg" if fmt == "jpeg" else fmt
     e, built = _build(corpus, name, options)

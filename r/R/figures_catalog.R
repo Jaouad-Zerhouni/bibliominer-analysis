@@ -45,19 +45,79 @@ as_num <- function(v, keep_gaps = FALSE) {
 
 no_data <- function(table, ...) is.null(table) || !nrow(table) || !all(c(...) %in% names(table))
 
-hbar <- function(table, label, values, n = NULL, value_label = "") {
+hbar <- function(table, label, values, n = NULL, value_label = "", sort = TRUE) {
   if (no_data(table, label, values[1])) return(NULL)
-  t <- table[py_order(-as.numeric(table[[values[1]]])), , drop = FALSE]
+  t <- if (sort) table[py_order(-as.numeric(table[[values[1]]])), , drop = FALSE] else table
   if (!is.null(n) && n) t <- utils::head(t, n)
   values <- values[values %in% names(t)]
   new_figure_spec("bar", lapply(values, function(v) figure_series(axis_title(v), as_num(t[[v]]))),
                   categories = as.character(t[[label]]), orientation = "horizontal",
                   x_label = if (nzchar(value_label)) value_label else axis_title(values[1]),
                   y_label = axis_title(label),
-                  height_in = max(3.6, 0.32 * nrow(t) * max(1, length(values) * 0.7) + 1.2))
+                  # A page holds about 9 inches: a longer list would be unreadable.
+                  height_in = min(9, max(3.6, 0.3 * nrow(t) * max(1, length(values) * 0.6) + 1.2)))
+}
+
+# The `n` values most present in the two periods or groups together: each
+# period's top `n` makes up to twice as many rows.
+compared_top <- function(table, n) {
+  if (is.null(table) || !nrow(table)) return(table)
+  total <- as.numeric(table$documents_first) + as.numeric(table$documents_second)
+  utils::head(table[py_order(-total), , drop = FALSE], n)
+}
+
+# On a year axis every year between the first and the last keeps its place: a
+# year without data would otherwise vanish, and 2010 to 2013 look like one
+# year. Missing counts are `fill` (0), missing rates a gap (NA).
+every_year <- function(table, cat, fill) {
+  if (cat != "year" || is.null(table) || !nrow(table) || !"year" %in% names(table)) return(table)
+  years <- suppressWarnings(as.integer(table$year))
+  if (anyNA(years) || anyDuplicated(years)) return(table)
+  t <- as.data.frame(table)
+  all <- seq(min(years), max(years))
+  out <- t[match(all, years), , drop = FALSE]
+  out$year <- all
+  if (!is.na(fill)) {
+    for (col in setdiff(names(out), "year")) {
+      if (is.numeric(out[[col]])) out[[col]][is.na(out[[col]])] <- fill
+    }
+  }
+  rownames(out) <- NULL
+  out
+}
+
+# A quartile figure needs journals found in a SCImago list: with none, every
+# document is "Not indexed" and the figure would only mislead.
+ranked_journals <- function(table) {
+  if (!is.null(table) && nrow(table) &&
+      any(as.numeric(table$documents[table$quartile != "Not indexed"]) > 0)) {
+    return(table)
+  }
+  stop("No journal of the corpus is in a SCImago list: install one with ",
+       "install_scimago(path) to draw the quartiles.", call. = FALSE)
+}
+
+# SCP and MCP are the two parts of a country's documents: one after the other,
+# on a single bar per country.
+stacked_spec <- function(spec) {
+  if (!is.null(spec)) {
+    spec$stacked <- TRUE
+    spec$height_in <- min(9, max(3.6, 0.3 * length(spec$categories) + 1.2))
+  }
+  spec
+}
+
+# RPYS without its long empty past: the axis starts at the year by which 1 %
+# of the references are published (the table keeps every year).
+cited_years <- function(table, share = 0.01) {
+  if (is.null(table) || !nrow(table)) return(table)
+  cum <- cumsum(as.numeric(table$references))
+  start <- sum(cum < share * cum[length(cum)])
+  table[(start + 1L):nrow(table), , drop = FALSE]
 }
 
 vbar <- function(table, cat, values, y_label = "") {
+  table <- every_year(table, cat, 0)
   cols <- values[values %in% names(table)]
   if (no_data(table, cat) || !length(cols)) return(NULL)
   new_figure_spec("bar", lapply(cols, function(v) figure_series(axis_title(v), as_num(table[[v]]))),
@@ -66,6 +126,7 @@ vbar <- function(table, cat, values, y_label = "") {
 }
 
 lines_spec <- function(table, cat, values, y_label = "") {
+  table <- every_year(table, cat, NA)
   cols <- values[values %in% names(table)]
   if (no_data(table, cat) || !length(cols)) return(NULL)
   new_figure_spec("line", lapply(cols, function(v) figure_series(axis_title(v), as_num(table[[v]], TRUE))),
@@ -83,12 +144,16 @@ mixed_spec <- function(table, cat, bars, trend, y_label = "") {
 }
 
 # A long table (entity, year, value) -> one line per leading entity.
+# At most eight lines: the palette has eight hues, and a ninth would repeat one.
 over_time <- function(table, entity, value = "documents", top = 8, y_label = "") {
   if (no_data(table, entity, "year", value)) return(NULL)
+  top <- min(top, 8)
   sums <- tapply(as.numeric(table[[value]]), as.character(table[[entity]]), sum)
   keys <- names(sums)
   leaders <- utils::head(keys[py_order(-as.numeric(sums), keys)], top)
   years <- sort(unique(table$year))
+  # Every year keeps its place on the axis, at 0 when nothing was published.
+  if (is.numeric(years) && length(years)) years <- seq(min(years), max(years))
   series <- lapply(leaders, function(e) {
     sub <- table[table[[entity]] == e, ]
     v <- tapply(as.numeric(sub[[value]]), sub$year, sum)
@@ -98,6 +163,20 @@ over_time <- function(table, entity, value = "documents", top = 8, y_label = "")
   })
   new_figure_spec("line", series, categories = as.character(years), x_label = "Year",
                   y_label = if (nzchar(y_label)) y_label else axis_title(value))
+}
+
+# The Lorenz curve as a line, the diagonal of equality dashed, and the Gini
+# coefficient in the legend.
+lorenz_spec <- function(c, unit) {
+  result <- concentration(c, unit)
+  t <- result$lorenz
+  if (is.null(t) || !nrow(t)) return(NULL)
+  name <- paste0("Lorenz curve", if (!is.null(result$gini)) sprintf(" (Gini %s)", py_fixed(result$gini, 2)))
+  new_figure_spec("scatter", list(
+    figure_series(name, points = cbind(as_num(t$population_share), as_num(t$value_share)), kind = "line"),
+    figure_series("Equality", points = rbind(c(0, 0), c(100, 100)), kind = "reference")),
+    x_label = paste0("Cumulative share of ", unit, " (%)"),
+    y_label = "Cumulative share of documents (%)")
 }
 
 points_spec <- function(groups, x, y, label = NULL, x_label = "", y_label = "", x_log = FALSE,
@@ -125,10 +204,12 @@ renderer <- function(plot, width, height, network = NULL, directed = FALSE) {
 }
 
 network_renderer <- function(graph, title, size_by = "occurrences", label_top = 15, label_chars = 28,
-                             directed = FALSE) {
+                             directed = FALSE, chronological = FALSE) {
   if (is.null(graph$nodes) || !nrow(graph$nodes)) return(NULL)
-  renderer(function() network_plot(graph, size_by = size_by, label_top = label_top,
-                                   label_chars = label_chars, title = title), 9, 7,
+  renderer(function() network_plot(graph, coords = if (chronological) chronological_layout(graph),
+                                   size_by = size_by, label_top = label_top,
+                                   label_chars = label_chars, title = title, directed = directed,
+                                   year_axis = chronological), 9, 7,
            network = graph, directed = directed)
 }
 
@@ -203,9 +284,7 @@ build_catalog <- function() {
       function(c, o) vbar(reference_age_distribution(c, o$max_age), "age", "references"),
       "reference_age_distribution(max_age)", list(max_age = 40))
   add("lorenz", "Lorenz curve", "Corpus profile",
-      function(c, o) points_spec(list(Lorenz = concentration(c, o$unit)$lorenz), "population_share",
-                                 "value_share", x_label = paste("Cumulative share of", o$unit),
-                                 y_label = "Cumulative share of documents"),
+      function(c, o) lorenz_spec(c, o$unit),
       "concentration(unit)", list(unit = "authors"))
   add("self-citation-authors", "Self-citations by author", "Corpus profile",
       function(c, o) hbar(authors_self_citation(c, o$n), "author", c("self_citations", "external_citations"),
@@ -252,9 +331,11 @@ build_catalog <- function() {
       function(c, o) vbar(documents_by_affiliation_count(c), "affiliations", "documents"),
       "documents_by_affiliation_count()")
   add("scimago-quartiles", "SCImago quartiles", "Sources",
-      function(c, o) vbar(quartile_distribution(c), "quartile", "documents"), "quartile_distribution()")
+      function(c, o) vbar(ranked_journals(quartile_distribution(c)), "quartile", "documents"),
+      "quartile_distribution()")
   add("quartiles-over-time", "SCImago quartiles over time", "Sources",
-      function(c, o) over_time(quartile_over_time(c), "quartile", top = 5), "quartile_over_time()")
+      function(c, o) over_time(ranked_journals(quartile_over_time(c)), "quartile", top = 5),
+      "quartile_over_time()")
   add("source-impact", "Sources ranked by h-index", "Sources",
       function(c, o) hbar(sources_impact(c, o$n), "source", "h_index"), "sources_impact(n)", list(n = 15))
   add("sources-over-time", "Sources over time", "Sources",
@@ -281,7 +362,7 @@ build_catalog <- function() {
   add("country-map", "Country map", "Countries",
       function(c, o) world_renderer(country_values(c, o$value), axis_title(o$value), scale = o$scale,
                                     classes = o$classes),
-      "country_map()", list(value = "documents", scale = "linear", classes = 5))
+      "country_map()", list(value = "documents", scale = "log", classes = 5))
   add("collaboration-map", "International collaboration map", "Countries", function(c, o) {
     g <- co_country(c, o$top_n, o$min_weight)
     label <- stats::setNames(g$nodes$label, g$nodes$id)
@@ -290,27 +371,44 @@ build_catalog <- function() {
     world_renderer(country_values(c, "documents"), "Documents", links = links)
   }, "country_map(), co_country(top_n, min_weight)", list(top_n = 60, min_weight = 1))
   add("scp-mcp", "First author's country: SCP / MCP", "Countries",
-      function(c, o) hbar(first_author_countries(c, o$n), "country", c("scp", "mcp"), value_label = "Documents"),
+      function(c, o) stacked_spec(hbar(first_author_countries(c, o$n), "country", c("scp", "mcp"),
+                                       value_label = "Documents")),
       "first_author_countries(n)", list(n = 20))
   add("corresponding-author-countries", "Corresponding author's country: SCP / MCP", "Countries",
-      function(c, o) hbar(corresponding_author_countries(c, o$n), "country", c("scp", "mcp"),
-                          value_label = "Documents"), "corresponding_author_countries(n)", list(n = 20))
+      function(c, o) stacked_spec(hbar(corresponding_author_countries(c, o$n), "country", c("scp", "mcp"),
+                                       value_label = "Documents")), "corresponding_author_countries(n)",
+      list(n = 20))
   # Impact
   add("local-cited-documents", "Most locally cited documents", "Local impact",
-      function(c, o) hbar(most_local_cited_documents(c, o$n), "label", c("local_citations", "global_citations"),
-                          value_label = "Citations"), "most_local_cited_documents(n)", list(n = 20))
+      # Local citations only: the global ones, often ten times larger, would
+      # flatten them on a shared axis.
+      function(c, o) hbar(most_local_cited_documents(c, o$n), "label", "local_citations",
+                          value_label = "Local citations"), "most_local_cited_documents(n)", list(n = 20))
   add("local-cited-authors", "Most locally cited authors", "Local impact",
       function(c, o) hbar(most_local_cited_authors(c, o$n), "author", "local_citations"),
       "most_local_cited_authors(n)", list(n = 15))
   add("historiograph", "Historiograph", "Local impact",
       function(c, o) network_renderer(historiograph(c, o$n), "Historiograph", size_by = "local_citations",
-                                      label_top = o$label_top, label_chars = o$label_chars, directed = TRUE),
+                                      label_top = o$label_top, label_chars = o$label_chars, directed = TRUE,
+                                      chronological = TRUE),
       "historiograph(n)", c(list(n = 25), NETWORK_LABEL_OPTIONS))
+  add("main-path", "Main path of the local citations", "Local impact",
+      function(c, o) network_renderer(main_path(c), "Main path", size_by = "local_citations",
+                                      label_top = o$label_top, label_chars = o$label_chars,
+                                      directed = TRUE, chronological = TRUE),
+      "main_path()", NETWORK_LABEL_OPTIONS)
+  add("sleeping-beauties", "Sleeping beauties: beauty coefficient", "Local impact",
+      function(c, o) hbar(sleeping_beauties(c, o$n, 3), "label", "beauty",
+                          value_label = "Beauty coefficient"),
+      "sleeping_beauties(n, 3)", list(n = 15))
+  add("disruption", "Disruption index (CD)", "Local impact",
+      function(c, o) hbar(disruption(c, o$n), "label", "disruption", value_label = "CD index"),
+      "disruption(n)", list(n = 15))
   add("rpys-counts", "Reference publication year spectroscopy", "Spectroscopy",
-      function(c, o) mixed_spec(reference_spectroscopy(c), "year", "references", "median_5"),
+      function(c, o) mixed_spec(cited_years(reference_spectroscopy(c)), "year", "references", "median_5"),
       "reference_spectroscopy()")
   add("rpys-deviation", "Deviation from the 5-year median", "Spectroscopy",
-      function(c, o) vbar(reference_spectroscopy(c), "year", "deviation"), "reference_spectroscopy()")
+      function(c, o) vbar(cited_years(reference_spectroscopy(c)), "year", "deviation"), "reference_spectroscopy()")
   add("rgr", "Relative growth rate", "Indicators",
       function(c, o) lines_spec(rgr_doubling_time(c), "year", "rgr"), "rgr_doubling_time()")
   add("doubling-time", "Doubling time", "Indicators",
@@ -318,6 +416,38 @@ build_catalog <- function() {
   add("trend-and-projection", "Trend and projection", "Indicators",
       function(c, o) lines_spec(trend_forecast(c, o$horizon, o$model)$table, "year", c("documents", "fitted"),
                                 "Documents"), "trend_forecast(horizon, model)", list(horizon = 5, model = "linear"))
+  add("laws-of-growth", "Laws of growth fitted to the cumulative count", "Indicators",
+      function(c, o) lines_spec(growth_models(c)$table, "year",
+                                c("cumulative", "linear", "exponential", "logistic", "gompertz"),
+                                "Cumulative documents"), "growth_models()")
+  add("top-cited-share", "Share in the 10 % most cited of their year and type", "Documents",
+      function(c, o) hbar(top_cited_share(c, o$unit),
+                          c(authors = "author", institutions = "institution",
+                            countries = "country", sources = "source")[[o$unit]],
+                          "pp_top", value_label = "Documents in the top 10 % (%)"),
+      "top_cited_share(unit)", list(unit = "countries"))
+  add("authors-per-document-over-time", "Authors per document over time", "Indicators",
+      function(c, o) lines_spec(collaboration_over_time(c), "year", "authors_per_document"),
+      "collaboration_over_time()")
+  add("international-collaboration-over-time", "International collaboration over time",
+      "Indicators",
+      function(c, o) lines_spec(collaboration_over_time(c), "year", "international_share",
+                                "Documents from two countries or more (%)"),
+      "collaboration_over_time()")
+  add("topic-model", "Topics found by NMF in titles and abstracts", "Themes",
+      function(c, o) {
+        spec <- hbar(topic_model(c, o$k)$topics, "label", "documents", sort = FALSE,
+                     value_label = "Documents where the topic dominates")
+        if (!is.null(spec)) spec$y_label <- "Topic"
+        spec
+      },
+      "topic_model(k)", list(k = 6))
+  add("funders", "Main funders", "Indicators",
+      function(c, o) hbar(funders(c), "funder", "documents", value_label = "Documents"), "funders()")
+  add("funded-share-over-time", "Share of funded documents over time", "Indicators",
+      function(c, o) lines_spec(funding_summary(c)$table, "year", "funded_share",
+                                "Funded documents (%)"),
+      "funding_summary()")
   add("authorship-pattern", "Documents by number of authors", "Indicators",
       function(c, o) vbar(authorship_pattern(c), "authors", "documents"), "authorship_pattern()")
   add("cai-by-period", "Co-authorship index (CAI) by period", "Indicators",
@@ -391,6 +521,11 @@ build_catalog <- function() {
     renderer(function() thematic_map_plot(r, o$labels), 9, 7)
   }, "thematic_map(top_n, min_weight, kind, exclude)",
   list(top_n = 100, min_weight = 2, kind = "author", exclude = NULL, labels = 3))
+  add("theme-timeline", "Themes of the thematic map over time", "Thematic map",
+      function(c, o) over_time(theme_timeline(c, o$top_n, o$min_weight, kind = o$kind,
+                                              exclude = o$exclude), "theme", "documents"),
+      "theme_timeline(top_n, min_weight, kind, exclude)",
+      list(top_n = 100, min_weight = 2, kind = "author", exclude = NULL))
   add("topics-over-time", "Topics over time", "Thematic map",
       function(c, o) trend_r(trend_topics(c, o$n, o$min_documents, o$kind, per_year = o$per_year,
                                           exclude = o$exclude), "keyword"),
@@ -427,11 +562,12 @@ build_catalog <- function() {
     renderer(function() three_fields_plot(t, titles), 11, 7)
   }, "three_fields(left, middle, right, n)",
   list(left = "authors", middle = "keywords", right = "sources", n = 10))
-  heat <- function(t, value, unit = "") {
+  heat <- function(t, value, unit = "", diverging = FALSE) {
     if (!nrow(t)) return(NULL)
     nr <- length(unique(t$row))
     nc <- length(unique(t$column))
-    renderer(function() heatmap_plot(t, value, unit), max(6, 1.2 + 0.62 * nc), max(3.5, 1.4 + 0.42 * nr))
+    renderer(function() heatmap_plot(t, value, unit, diverging = diverging),
+             max(6, 1.2 + 0.62 * nc), max(3.5, 1.4 + 0.42 * nr))
   }
   add("country-themes", "Countries by themes", "Countries", function(c, o) {
     heat(cross_table(c, "countries", "keywords", o$n_rows, o$n_columns), "share", "%")
@@ -439,6 +575,18 @@ build_catalog <- function() {
   add("institution-themes", "Institutions by themes", "Institutions", function(c, o) {
     heat(cross_table(c, "institutions", "keywords", o$n_rows, o$n_columns), "share", "%")
   }, "cross_table('institutions', 'keywords', n_rows, n_columns)", list(n_rows = 10, n_columns = 10))
+  add("country-specialization", "Countries' specialisation by theme (RSI)", "Countries",
+      function(c, o) {
+        heat(specialization(c, "countries", "keywords", o$n_rows, o$n_columns), "rsi",
+             diverging = TRUE)
+      }, "specialization('countries', 'keywords', n_rows, n_columns)",
+      list(n_rows = 10, n_columns = 10))
+  add("institution-specialization", "Institutions' specialisation by theme (RSI)",
+      "Institutions", function(c, o) {
+        heat(specialization(c, "institutions", "keywords", o$n_rows, o$n_columns), "rsi",
+             diverging = TRUE)
+      }, "specialization('institutions', 'keywords', n_rows, n_columns)",
+      list(n_rows = 10, n_columns = 10))
   for (u in list(c("countries", "Countries"), c("institutions", "Institutions"))) local({
     unit <- u[1]
     add(paste0("collaboration-matrix-", unit), paste0("Collaboration matrix: ", unit), u[2],
@@ -446,13 +594,13 @@ build_catalog <- function() {
         sprintf("collaboration_matrix('%s', n)", unit), list(n = 15))
   })
   add("period-comparison", "Ranking in two periods", "Compare periods", function(c, o) {
-    hbar(compare_periods(c, o$first, o$second, o$field, o$n), "value",
-         c("documents_first", "documents_second"))
+    hbar(compared_top(compare_periods(c, o$first, o$second, o$field, o$n), o$n), "value",
+         c("documents_first", "documents_second"), sort = FALSE)
   }, "compare_periods(first, second, field, n)",
   list(first = c(2015, 2019), second = c(2020, 2024), field = "keywords", n = 20))
   add("group-comparison", "Ranking in two groups", "Compare groups", function(c, o) {
-    hbar(compare_groups(c, o$first, o$second, o$field, o$n), "value",
-         c("documents_first", "documents_second"))
+    hbar(compared_top(compare_groups(c, o$first, o$second, o$field, o$n), o$n), "value",
+         c("documents_first", "documents_second"), sort = FALSE)
   }, "compare_groups(first, second, field, n)",
   list(first = list(doc_types = "Article"), second = list(doc_types = "Review"),
        field = "keywords", n = 20))
@@ -508,7 +656,9 @@ build_catalog <- function() {
         function(c, o) network_renderer(citation_graph(c, u, o$top_n, o$min_weight), paste(U, "citing", u),
                                         label_top = o$label_top, label_chars = o$label_chars, directed = TRUE),
         sprintf("citation_graph(\"%s\", top_n, min_weight)", u),
-        c(list(top_n = 30, min_weight = 2), NETWORK_LABEL_OPTIONS))
+        # Two documents cite each other at most once: between documents a link
+        # always weighs 1, and a threshold of 2 would leave the map empty.
+        c(list(top_n = 30, min_weight = if (u == "documents") 1 else 2), NETWORK_LABEL_OPTIONS))
   })
   add("coupling-map", "Coupling clusters", "Coupling clusters",
       function(c, o) points_spec(list(Clusters = clustering_by_coupling(c, o$top_n, o$min_weight, impact = o$impact)$clusters),
@@ -583,6 +733,9 @@ format_option <- function(v) {
 #' @param path Where to write the image.
 #' @param dpi Resolution of PNG and JPG files.
 #' @param style A named list of style settings (simple figures only).
+#' @param width "single" (90 mm), "double" (190 mm) or a width in millimetres,
+#'   the journal's column: the figure is drawn at that width, its height in
+#'   proportion, and the fonts keep their size in points. `NULL`: its own size.
 #' @param ... The figure's options, those of `figure_catalog()`. The other
 #'   arguments come after them and are matched by their full name only.
 #' @return `figure()`: the file's bytes (a raw vector), invisibly when
@@ -652,7 +805,9 @@ figure_plot <- function(corpus, figure_name, ..., style = NULL) {
 
 #' @rdname figure_catalog
 #' @export
-figure <- function(corpus, figure_name, ..., fmt = NULL, path = NULL, dpi = 300, style = NULL) {
+figure <- function(corpus, figure_name, ..., fmt = NULL, path = NULL, dpi = 300, style = NULL,
+                   width = NULL) {
+  target <- figure_width_in(width)
   fmt <- py_lower(fmt %||% (if (!is.null(path)) tools::file_ext(path) else "") )
   if (!nzchar(fmt)) fmt <- "png"
   if (fmt == "jpeg") fmt <- "jpg"
@@ -662,13 +817,28 @@ figure <- function(corpus, figure_name, ..., fmt = NULL, path = NULL, dpi = 300,
     spec <- built
     spec$title <- b$entry$title
     spec$dpi <- dpi
+    if (!is.null(target)) {
+      d <- fitted_dims(spec$width_in, spec$height_in, target)
+      spec$width_in <- d[1]
+      spec$height_in <- d[2]
+    }
     data <- render_figure(styled_spec(spec, style), fmt = fmt)
   } else {
     if (length(style)) stop(b$entry$name, " is drawn by a dedicated renderer: its style cannot be changed", call. = FALSE)
     if (fmt %in% NETWORK_FORMATS && !is.null(built$network)) {
       data <- network_bytes(built$network, fmt, directed = built$directed)
     } else {
-      data <- save_plot(built$plot(), fmt = fmt, width = built$width, height = built$height, dpi = dpi)
+      w <- built$width
+      h <- built$height
+      if (!is.null(target)) {
+        d <- fitted_dims(w, h, target)
+        w <- d[1]
+        h <- d[2]
+        old <- options(bibliominer.figure_width = target)
+        on.exit(options(old), add = TRUE)
+      }
+      pl <- built$plot()
+      data <- save_plot(pl, fmt = fmt, width = w, height = h * (attr(pl, "height_scale") %||% 1), dpi = dpi)
     }
   }
   if (!is.null(path)) {
@@ -676,4 +846,23 @@ figure <- function(corpus, figure_name, ..., fmt = NULL, path = NULL, dpi = 300,
     return(invisible(data))
   }
   data
+}
+
+# Journal column widths, in millimetres.
+FIGURE_WIDTHS <- c(single = 90, double = 190)
+
+# A figure drawn at the target width: narrower, its height shrinks less than its
+# width (the legend and the axis titles keep their size in points).
+fitted_dims <- function(width, height, target) {
+  c(target, height * if (target < width) sqrt(target / width) else target / width)
+}
+
+# "single", "double" or millimetres -> inches; NULL stays NULL.
+figure_width_in <- function(width) {
+  if (is.null(width)) return(NULL)
+  mm <- if (is.character(width)) unname(FIGURE_WIDTHS[width]) else as.numeric(width)
+  if (length(mm) != 1 || is.na(mm) || mm <= 0) {
+    stop("width: 'single', 'double' or a number of millimetres", call. = FALSE)
+  }
+  mm / 25.4
 }

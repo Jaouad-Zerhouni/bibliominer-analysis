@@ -32,6 +32,8 @@ LEGEND_CHARS <- 40
 #'   to dark by value) or "category" (one hue per bar).
 #' @param color Base hue of a single series.
 #' @param value_labels Write the values on the bars or shares.
+#' @param stacked Bars: the series one after the other on a single bar (parts
+#'   of a whole, SCP + MCP), instead of side by side.
 #' @param name,values,points,labels A series' name and data.
 #' @return A `bibliominer_figure_spec`, or a series.
 #' @examples
@@ -43,12 +45,12 @@ new_figure_spec <- function(kind, series, categories = NULL, title = "", x_label
                             y_label = "", orientation = "vertical", mode = "light",
                             x_log = FALSE, y_log = FALSE, width_in = 7.2, height_in = 4.2,
                             dpi = 200, show_title = FALSE, subtitle = "", palette = "series",
-                            color = "", value_labels = FALSE) {
+                            color = "", value_labels = FALSE, stacked = FALSE) {
   structure(list(kind = kind, series = series, categories = categories, title = title,
                  x_label = x_label, y_label = y_label, orientation = orientation, mode = mode,
                  x_log = x_log, y_log = y_log, width_in = width_in, height_in = height_in,
                  dpi = dpi, show_title = show_title, subtitle = subtitle, palette = palette,
-                 color = color, value_labels = value_labels),
+                 color = color, value_labels = value_labels, stacked = stacked),
             class = "bibliominer_figure_spec")
 }
 
@@ -201,7 +203,8 @@ parts_plot <- function(spec) {
 bars_plot <- function(spec) {
   cats <- as.character(spec$categories)
   horizontal <- spec$orientation == "horizontal"
-  labels <- if (horizontal) tick_label(cats, 34) else cats
+  # Three lines when the bars leave room for them, two otherwise.
+  labels <- if (horizontal) tick_label(cats, 34, if (length(cats) <= 15) 3 else 2) else cats
   lev <- make.unique(labels, sep = " ")
   rows <- lapply(seq_along(spec$series), function(i) {
     s <- spec$series[[i]]
@@ -209,9 +212,12 @@ bars_plot <- function(spec) {
                index = i, stringsAsFactors = FALSE)
   })
   df <- do.call(rbind, rows)
+  # The series in their own order (stacked: the first next to the axis), never alphabetical.
+  df$series <- factor(df$series, levels = unique(vapply(spec$series, `[[`, character(1), "name")))
   n <- length(spec$series)
-  width <- 0.8 / n
-  df$x <- df$position + (df$index - (n + 1) / 2) * width
+  stacked <- isTRUE(spec$stacked)
+  width <- if (stacked) 0.8 else 0.8 / n
+  df$x <- if (stacked) df$position else df$position + (df$index - (n + 1) / 2) * width
   fills <- unlist(lapply(seq_along(spec$series), function(i) {
     col <- series_colours(spec, spec$series[[i]], i)
     rep_len(col, length(cats))
@@ -226,7 +232,8 @@ bars_plot <- function(spec) {
                                    linewidth = 0.8) +
       ggplot2::geom_point(ggplot2::aes(x = x, y = value, colour = I(fill)), size = 2.6)
   } else if (n > 1) {
-    p <- p + ggplot2::geom_col(ggplot2::aes(x = x, y = value, fill = series), width = width * 0.92) +
+    p <- p + ggplot2::geom_col(ggplot2::aes(x = x, y = value, fill = series), width = width * 0.92,
+                               position = if (stacked) ggplot2::position_stack(reverse = TRUE) else "identity") +
       ggplot2::scale_fill_manual(values = stats::setNames(
         vapply(seq_len(n), function(i) series_colours(spec, spec$series[[i]], i)[1], character(1)),
         vapply(spec$series, `[[`, character(1), "name")),
@@ -324,7 +331,7 @@ scatter_plot <- function(spec) {
   rows <- lapply(seq_along(spec$series), function(i) {
     s <- spec$series[[i]]
     pts <- matrix(s$points, ncol = 2)
-    data.frame(x = pts[, 1], y = pts[, 2], series = s$name,
+    data.frame(x = pts[, 1], y = pts[, 2], series = s$name, kind = s$kind %||% "scatter",
                label = if (is.null(s$labels)) NA_character_ else as.character(s$labels),
                stringsAsFactors = FALSE)
   })
@@ -332,8 +339,15 @@ scatter_plot <- function(spec) {
   names_ <- vapply(spec$series, `[[`, character(1), "name")
   colours <- stats::setNames(spread_colours(categorical(spec$mode), length(names_)), names_)
   c <- chrome(spec$mode)
+  # A scatter can carry lines of its own: a Lorenz curve, and its diagonal of
+  # equality, a reference rather than data (muted and dashed).
+  ref <- unique(df$series[df$kind == "reference"])
+  colours[ref] <- c[["muted"]]
   p <- ggplot2::ggplot(df, ggplot2::aes(x = x, y = y, colour = series)) +
-    ggplot2::geom_point(size = 2.2, alpha = 0.85)
+    ggplot2::geom_point(data = df[df$kind == "scatter", , drop = FALSE], size = 2.2, alpha = 0.85) +
+    ggplot2::geom_line(data = df[df$kind == "line", , drop = FALSE], linewidth = 0.9) +
+    ggplot2::geom_line(data = df[df$kind == "reference", , drop = FALSE], linewidth = 0.4,
+                       linetype = "dashed")
   if (any(!is.na(df$label))) {
     # The points furthest from the centre are named first, and a name that
     # would cover another is left out.
@@ -372,7 +386,7 @@ figure_plot_spec <- function(spec) {
   kinds <- unique(vapply(spec$series, function(s) s$kind %||% spec$kind, character(1)))
   p <- if (spec$kind %in% c("pie", "donut")) {
     parts_plot(spec)
-  } else if (length(kinds) > 1) {
+  } else if (length(kinds) > 1 && spec$kind != "scatter") {
     if (!all(kinds %in% c("bar", "line"))) {
       figure_error("A scatter plot cannot be mixed with bars or lines on the same figure.")
     }

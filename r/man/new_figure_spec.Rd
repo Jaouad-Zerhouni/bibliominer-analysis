@@ -23,7 +23,8 @@ new_figure_spec(
   subtitle = "",
   palette = "series",
   color = "",
-  value_labels = FALSE
+  value_labels = FALSE,
+  stacked = FALSE
 )
 
 figure_series(name, values = NULL, points = NULL, kind = NULL, labels = NULL)
@@ -57,6 +58,9 @@ to dark by value) or "category" (one hue per bar).}
 \item{color}{Base hue of a single series.}
 
 \item{value_labels}{Write the values on the bars or shares.}
+
+\item{stacked}{Bars: the series one after the other on a single bar (parts
+of a whole, SCP + MCP), instead of side by side.}
 
 \item{name, values, points, labels}{A series' name and data.}
 }

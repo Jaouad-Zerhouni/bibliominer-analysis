@@ -233,3 +233,53 @@ def keyword_profile(corpus, unit: str = "sources", n: Optional[int] = 15,
             rows.append({col: value, "documents": int(count), "keyword": labels[norm],
                          "keyword_documents": int(docs)})
     return pd.DataFrame(rows, columns=cols)
+
+
+def theme_timeline(corpus, top_n: int = 100, min_weight: int = 2, kind: str = "author",
+                   exclude: Optional[Iterable[str]] = None, resolution: float = 1.0,
+                   algorithm: str = "louvain") -> pd.DataFrame:
+    """Each theme of the thematic map (same options), year by year: when a
+    cluster of the field appears, grows and fades.
+
+    A document counts once, divided between its themes by its keywords (see
+    the module's formula); a document without a year is left out. Columns:
+    ``cluster``, ``theme``, ``year``, ``documents`` (the theme's part of the
+    year's documents), ``share`` (% of the year's documents that have a
+    theme), ``mean_year`` (the theme's mean year, its documents weighted: an
+    early theme has a low one). Every year between the first and the last;
+    the themes in the map's order.
+    """
+    cols = ["cluster", "theme", "year", "documents", "share", "mean_year"]
+    if exclude:
+        corpus = corpus.without_keywords(exclude)
+    themes, order = _document_themes(corpus, top_n, min_weight, kind, resolution, algorithm)
+    if themes.empty:
+        return pd.DataFrame(columns=cols)
+    weights = _theme_weights(themes)
+    years = pd.to_numeric(corpus.documents.set_index("eid")["year"], errors="coerce")
+    per: Dict[tuple, float] = defaultdict(float)
+    year_total: Counter = Counter()
+    for eid in sorted(weights):
+        y = years.get(eid)
+        if y is None or pd.isna(y):
+            continue
+        year_total[int(y)] += 1
+        for cluster, part in weights[eid].items():
+            per[(cluster, int(y))] += part
+    if not year_total:
+        return pd.DataFrame(columns=cols)
+    names = dict(zip(themes["cluster"].map(int), themes["theme"]))
+    span = range(min(year_total), max(year_total) + 1)
+    rows: List[dict] = []
+    for cluster in order:
+        if cluster not in names:
+            continue
+        total = sum(per.get((cluster, y), 0.0) for y in span)
+        mean_year = (sum(y * per.get((cluster, y), 0.0) for y in span) / total) if total else None
+        for y in span:
+            d = per.get((cluster, y), 0.0)
+            rows.append({"cluster": cluster, "theme": names[cluster], "year": y,
+                         "documents": round(d, 2),
+                         "share": round(100.0 * d / year_total[y], 1) if year_total[y] else None,
+                         "mean_year": round(mean_year, 2) if mean_year is not None else None})
+    return pd.DataFrame(rows, columns=cols)

@@ -31,7 +31,12 @@ def ordered_graph(nodes: Iterable[Dict[str, Any]], edges: Iterable[Dict[str, Any
         attrs = {k: v for k, v in node.items() if k != "id"} if node_attrs else {}
         G.add_node(node["id"], **attrs)
     for e in sorted(edges, key=lambda e: (str(e["source"]), str(e["target"]))):
-        G.add_edge(e["source"], e["target"], weight=float(e.get("weight", 1)))
+        w = float(e.get("weight", 1))
+        # A directed network (A cites B, B cites A) gives two links for one pair:
+        # their weights add up instead of the second replacing the first.
+        if G.has_edge(e["source"], e["target"]):
+            w += G[e["source"]][e["target"]]["weight"]
+        G.add_edge(e["source"], e["target"], weight=w)
     return G
 
 

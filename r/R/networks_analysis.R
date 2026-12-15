@@ -92,7 +92,10 @@ ordered_graph <- function(graph) {
         g$ids <- c(g$ids, tgt[k]); g$nbr <- c(g$nbr, list(integer())); g$w <- c(g$w, list(numeric()))
         v <- length(g$ids)
       }
-      nx_add_edge(g, u, v, w[k])
+      # A directed network (A cites B, B cites A) gives two links for one
+      # pair: their weights add up instead of the second replacing the first.
+      known <- nx_weight(g, u, v)
+      nx_add_edge(g, u, v, if (is.na(known)) w[k] else known + w[k])
     }
   }
   g
@@ -285,7 +288,10 @@ normalize_network <- function(graph, method = "association") {
   }
   nodes <- graph$nodes
   e <- graph$edges
-  totals <- stats::setNames(node_occurrences(nodes), as.character(nodes$id))
+  # The total of a node: its occurrences, or the field the graph names in
+  # `normalize_by` (the references of a document in bibliographic coupling).
+  field <- if (is.null(graph$normalize_by)) "occurrences" else graph$normalize_by
+  totals <- stats::setNames(node_occurrences(nodes, field), as.character(nodes$id))
   c_ <- as.numeric(e$weight)
   strength <- tapply(c(c_, c_), c(as.character(e$source), as.character(e$target)), sum)
   low <- totals <= 0

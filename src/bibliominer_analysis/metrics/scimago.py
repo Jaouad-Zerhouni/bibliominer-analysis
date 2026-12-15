@@ -19,6 +19,7 @@ warning says how to get the table.
 
 from __future__ import annotations
 
+import math
 import os
 import re
 import shutil
@@ -591,11 +592,60 @@ def subject_categories(corpus, n: Optional[int] = 25,
     return (out[cols].head(n) if n else out[cols])
 
 
+def rao_stirling(corpus, path: Optional[Any] = None) -> Dict[str, Any]:
+    """Rao-Stirling diversity of the corpus over the SCImago categories.
+
+        Δ = Σ_{i≠j} p_i · p_j · d_ij
+
+    p_i: the share of the corpus's documents in category i, a journal's
+    documents divided equally between its categories; d_ij = 1 - cos_ij, the
+    cosine of the two categories over the journals of the whole SCImago table
+    (two categories sharing most of their journals are close). Δ grows with
+    the number of categories, their balance and their distance (Stirling,
+    2007). ``disparity``: the mean distance between the categories present.
+
+    Returns: ``categories``, ``rao_stirling``, ``disparity``.
+    """
+    base = {"categories": 0, "rao_stirling": None, "disparity": None}
+    enriched = enrich_sources(corpus, path)
+    shares: Dict[str, float] = {}
+    for r in enriched.itertuples():
+        cats = sorted({_strip_quartile(c) for c in _split_areas(getattr(r, "categories", None))})
+        for cat in cats:
+            shares[cat] = shares.get(cat, 0.0) + float(r.documents) / len(cats)
+    total = sum(shares.values())
+    if not shares or total <= 0:
+        return base
+    cats = sorted(shares)
+    p = [shares[c] / total for c in cats]
+    wanted = set(cats)
+    journals: Dict[str, set] = {c: set() for c in cats}
+    for i, cell in enumerate(load_scimago(path)["categories"]):
+        for raw in _split_areas(cell):
+            c = _strip_quartile(raw)
+            if c in wanted:
+                journals[c].add(i)
+    delta = 0.0
+    distances = 0.0
+    pairs = 0
+    for i in range(len(cats)):
+        for j in range(i + 1, len(cats)):
+            a, b = journals[cats[i]], journals[cats[j]]
+            cos = len(a & b) / math.sqrt(len(a) * len(b)) if a and b else 0.0
+            d = 1.0 - cos
+            delta += 2.0 * p[i] * p[j] * d
+            distances += d
+            pairs += 1
+    return {"categories": len(cats), "rao_stirling": round(delta, 4),
+            "disparity": round(distances / pairs, 4) if pairs else 0.0}
+
+
 def interdisciplinarity(corpus, path: Optional[Any] = None) -> Dict[str, Any]:
     """Disciplinary diversity of the corpus.
 
     Returns: ``areas``, ``shannon``, ``simpson``, ``evenness``, ``top_area``,
-    ``top_area_share``, ``coverage``.
+    ``top_area_share``, ``coverage``, and from `rao_stirling`: ``categories``,
+    ``rao_stirling``, ``disparity``.
 
     - Simpson: probability that two documents drawn at random belong to
       different areas.
@@ -605,7 +655,8 @@ def interdisciplinarity(corpus, path: Optional[Any] = None) -> Dict[str, Any]:
     """
     areas = subject_areas(corpus, path)
     base = {"areas": 0, "shannon": None, "simpson": None, "evenness": None,
-            "top_area": None, "top_area_share": None, "coverage": 0.0}
+            "top_area": None, "top_area_share": None, "coverage": 0.0,
+            "categories": 0, "rao_stirling": None, "disparity": None}
     if areas.empty:
         return base
 
@@ -627,6 +678,7 @@ def interdisciplinarity(corpus, path: Optional[Any] = None) -> Dict[str, Any]:
         "top_area_share": float(areas.iloc[0]["share"]),
         # Diversity covers the matched documents only.
         "coverage": cov["document_share"],
+        **rao_stirling(corpus, path),
     }
 
 

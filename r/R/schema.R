@@ -41,6 +41,10 @@ COL_EID <- "EID"
 COL_STAGE <- "Publication Stage"
 # The corresponding author: "Z. Wang; School of..., City, Country; email: ...".
 COL_CORRESPONDENCE <- "Correspondence Address"
+# The funders as Scopus extracts them: "Name, ACRONYM; Name (grant)".
+COL_FUNDING <- "Funding Details"
+# The acknowledgement paragraph itself.
+COL_FUNDING_TEXT <- "Funding Texts"
 
 REQUIRED_COLUMNS <- c(COL_TITLE)
 

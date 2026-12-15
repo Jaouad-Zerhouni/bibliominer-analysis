@@ -82,6 +82,10 @@ CALLS = {
     "top_cities": {}, "top_institutions": {}, "top_keywords": {},
     "top_sources": {}, "top_terms": {"field": "abstract"},
     "topic_dendrogram": {}, "trend_forecast": {}, "trend_topics": {},
+    "trend_test": {}, "growth_models": {}, "top_cited_share": {}, "specialization": {},
+    "collaboration_over_time": {}, "theme_timeline": {}, "sleeping_beauties": {},
+    "funders": {}, "funding_summary": {}, "topic_model": {},
+    "disruption": {}, "main_path": {},
     "word_dynamics": {}, "year_range": {}, "zipf": {},
     # what the interface shows, assembled by the package (views.py)
     "citation_balance": {}, "citation_graph": {}, "density_map": {},

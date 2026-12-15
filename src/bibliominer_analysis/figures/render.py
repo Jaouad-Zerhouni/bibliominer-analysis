@@ -16,7 +16,7 @@ import matplotlib
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from .palette import RENDER_RC, categorical, chrome, no_timestamp
+from .palette import RENDER_RC, categorical, chrome, fitted_size, no_timestamp
 
 _SUPPORTED_KINDS = {"bar", "line", "scatter", "area", "lollipop", "pie", "donut"}
 #: Forms with a single series and no axes: the shares of a whole.
@@ -79,6 +79,9 @@ class FigureSpec:
     color: str = ""
     #: The value written at the end of each bar, or on each share.
     value_labels: bool = False
+    #: Bars: the series one after the other on a single bar (parts of a whole,
+    #: SCP + MCP), instead of side by side.
+    stacked: bool = False
 
 
 def render_figure(spec: FigureSpec, fmt: str = "png") -> bytes:
@@ -104,7 +107,7 @@ def _render(spec: FigureSpec, fmt: str) -> bytes:
 
     # `constrained_layout`, not `tight_layout`, which cuts long axis names. A `Figure`
     # on its Agg canvas, never `pyplot`: no window, no global backend.
-    fig = Figure(figsize=(spec.width_in, spec.height_in), dpi=spec.dpi,
+    fig = Figure(figsize=fitted_size(spec.width_in, spec.height_in), dpi=spec.dpi,
                  constrained_layout=True)
     FigureCanvasAgg(fig)
     ax = fig.subplots()
@@ -117,7 +120,8 @@ def _render(spec: FigureSpec, fmt: str) -> bytes:
         return _save(fig, fmt)
 
     series_kinds = {s.kind or spec.kind for s in spec.series}
-    if len(series_kinds) > 1:
+    # A scatter can carry lines of its own (a Lorenz curve and its diagonal).
+    if len(series_kinds) > 1 and spec.kind != "scatter":
         if not series_kinds <= {"bar", "line"}:
             # A scatter cannot share its axes with bars or lines.
             raise FigureError(
@@ -227,9 +231,22 @@ def _apply_chrome(ax, spec: FigureSpec, c: Dict[str, str]) -> None:
         handles, labels = ax.get_legend_handles_labels()
         labels = [short_text(label, _LEGEND_CHARS) for label in labels]
         below = len(labels) > 8 or max((len(label) for label in labels), default=0) > 24
+        place = {}
+        if below:
+            # Under the axis title and the (possibly rotated) tick labels, never on
+            # them: the gap is measured in inches, which the layout does not change.
+            from matplotlib.transforms import ScaledTranslation
+            fig = ax.figure
+            fig.canvas.draw()
+            box = ax.xaxis.get_tightbbox(fig.canvas.get_renderer())
+            gap = ((ax.get_window_extent().y0 - box.y0) / fig.dpi + 0.08
+                   if box is not None else 0.6)
+            place = {"bbox_to_anchor": (0.5, 0.0),
+                     "bbox_transform": ax.transAxes + ScaledTranslation(
+                         0, -gap, fig.dpi_scale_trans)}
         legend = ax.legend(
             handles, labels, frameon=False, fontsize=9, labelcolor=c["text_secondary"],
-            **({"loc": "upper center", "bbox_to_anchor": (0.5, -0.16),
+            **({"loc": "upper center", **place,
                 "ncol": 2 if max(len(label) for label in labels) <= 32 else 1}
                if below else {"loc": "upper left", "bbox_to_anchor": (1.0, 1.0)}),
         )
@@ -262,8 +279,9 @@ def _category_ticks(ax, cats: List[str], width: int = 18) -> None:
 def _draw_bars(ax, spec: FigureSpec, colors: List[str]) -> None:
     cats = spec.categories or []
     n = len(spec.series)
-    width = 0.8 / max(n, 1)
+    width = 0.8 if spec.stacked else 0.8 / max(n, 1)
     positions = range(len(cats))
+    base = [0.0] * len(cats)
 
     horizontal = spec.orientation == "horizontal"
     for i, s in enumerate(spec.series):
@@ -272,22 +290,26 @@ def _draw_bars(ax, spec: FigureSpec, colors: List[str]) -> None:
                 f"'{s.name}': {len(s.values or [])} value(s) for "
                 f"{len(cats)} categorie(s), the two must match."
             )
-        offset = (i - (n - 1) / 2) * width
+        offset = 0.0 if spec.stacked else (i - (n - 1) / 2) * width
         pos = [p + offset for p in positions]
         color = _bar_colors(spec, s, i, colors)
+        start = list(base) if spec.stacked else [0.0] * len(cats)
         if horizontal:
             bars = ax.barh(pos, s.values, height=width * 0.92, color=color,
-                           label=s.name, zorder=3)
+                           label=s.name, zorder=3, left=start)
         else:
             bars = ax.bar(pos, s.values, width=width * 0.92, color=color,
-                          label=s.name, zorder=3)
+                          label=s.name, zorder=3, bottom=start)
+        if spec.stacked:
+            base = [b + (v if v == v else 0.0) for b, v in zip(base, s.values)]
         if spec.value_labels:
             _label_bars(ax, bars, s.values, chrome(spec.mode)["text_secondary"])
 
     from .palette import tick_label
     if horizontal:
         ax.set_yticks(list(positions))
-        ax.set_yticklabels([tick_label(c, 34) for c in cats])
+        # Three lines when the bars leave room for them, two otherwise.
+        ax.set_yticklabels([tick_label(c, 34, 3 if len(cats) <= 15 else 2) for c in cats])
         ax.invert_yaxis()  # the first category at the top
     else:
         _category_ticks(ax, cats)
@@ -591,6 +613,15 @@ def _draw_scatter(ax, spec: FigureSpec, colors: List[str]) -> None:
             )
         xs = [p[0] for p in s.points]
         ys = [p[1] for p in s.points]
+        if s.kind == "line":
+            ax.plot(xs, ys, color=_base_color(spec, i, colors), linewidth=2,
+                    label=s.name, zorder=3)
+            continue
+        if s.kind == "reference":
+            # A reference (equality), not data: muted and dashed.
+            ax.plot(xs, ys, color="#898781", linewidth=1, linestyle="--",
+                    label=s.name, zorder=2)
+            continue
         ax.scatter(xs, ys, color=_base_color(spec, i, colors), s=42,
                    alpha=0.85, edgecolors="none", label=s.name, zorder=3)
         if s.labels:

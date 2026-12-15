@@ -138,7 +138,12 @@ def parse_authors(authors: Any, full_names: Any = None,
             "full_name": full or None,
             "scopus_id": sid or None,
         })
-    return out
+    # Scopus's placeholder for a document without authors is not an author.
+    return [a for a in out if a["name"].strip().lower() != NO_AUTHOR]
+
+
+#: What Scopus writes in place of the authors of a document without any.
+NO_AUTHOR = "[no author name available]"
 
 
 # Affiliations
@@ -309,6 +314,27 @@ _RECONCILED_REF = re.compile(r"^\s*ref\d+\s*\|")
 _RAW_REF_END = re.compile(r"(?<=\(\d{4}\))\s*;\s*")
 _YEAR = re.compile(r"\((\d{4})\)")
 _DOI = re.compile(r"10\.\d{4,9}/[^\s,;]+")
+#: An author as a raw reference writes it: "Gonzalez A.J.", "Santos Jr. E.".
+_REF_AUTHOR = re.compile(r"^[^\d,;()]+ [A-Z][a-z]?\.(?:[ -]?[A-Z][a-z]?\.)*$")
+
+
+def _raw_items(s: str) -> List[str]:
+    """The raw references of a cell. A reference without "(year)" ("Dinh H.,
+    Consistency of test case..., Proceedings of ICTAI 2004") also ends at the
+    next ";" when its last part holds the title (a comma) and what follows is
+    an author's name: otherwise it would swallow the next reference."""
+    chunks = _RAW_REF_END.split(s) if _YEAR.search(s) else s.split(S.LIST_SEP)
+    out = []
+    for chunk in chunks:
+        parts = chunk.split(";")
+        start = 0
+        for k in range(len(parts) - 1):
+            following = parts[k + 1].strip().split(", ")[0]
+            if ", " in parts[k] and _REF_AUTHOR.match(following):
+                out.append(";".join(parts[start:k + 1]))
+                start = k + 1
+        out.append(";".join(parts[start:]))
+    return out
 
 
 def _reconciled(item: str, i: int) -> Dict[str, Any]:
@@ -366,10 +392,8 @@ def parse_references(cell: Any) -> List[Dict[str, Any]]:
                 out.append({"ref_pos": i, "ref_doi": None, "ref_year": None,
                             "ref_authors": None, "ref_title": item, "ref_raw": item})
         return out
-    items = (_RAW_REF_END.split(s) if _YEAR.search(s)
-             else [p for p in s.split(S.LIST_SEP)])
     return [_raw_scopus(item.strip(), i)
-            for i, item in enumerate((x for x in items if x.strip()), start=1)]
+            for i, item in enumerate((x for x in _raw_items(s) if x.strip()), start=1)]
 
 
 def _to_int(value: Any) -> Optional[int]:

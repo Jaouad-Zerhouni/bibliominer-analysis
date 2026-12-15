@@ -72,13 +72,15 @@ squarify <- function(values) {
 #' * `density_map_plot()`: a [density_grid()] and the network it was drawn from.
 #' * `heatmap_plot()`: a matrix in one hue from a long table ([cross_table()],
 #'   [collaboration_matrix()]); `value` colours and labels the cells, `unit`
-#'   follows each number.
+#'   follows each number; `diverging = TRUE` colours a value with a sign in two
+#'   hues around a neutral zero ([specialization()]'s RSI).
 #'
 #' @param table,links,evolution,flow,result,dendrogram,density,graph The
 #'   analysis result drawn.
 #' @param label,value Columns of the ranking.
 #' @param unit Text written after each value of a heatmap.
 #' @param row,column Columns of a heatmap's rows and columns.
+#' @param diverging Two hues around zero, for a value with a sign.
 #' @param n How many entries are drawn.
 #' @param titles Column titles of a three-field plot.
 #' @param span `c(first, last)` year of the corpus.
@@ -101,9 +103,15 @@ treemap_plot <- function(table, label = "keyword", value = "documents", n = 60) 
   df <- data.frame(x = r[, 1], y = r[, 2], w = r[, 3], h = r[, 4], name = as.character(t[[label]]),
                    fill = pal[(seq_len(nrow(t)) - 1) %% length(pal) + 1], stringsAsFactors = FALSE)
   lab <- df[df$w * df$h > 0.004, ]
-  lab$text <- vapply(seq_len(nrow(lab)), function(i) short_text(lab$name[i], as.integer(lab$w[i] * 60) + 4),
-                     character(1))
-  lab$size <- pmax(6, pmin(13, 60 * pmin(lab$w, lab$h))) / ggplot2::.pt
+  # Wrapped inside its box, the font reduced before a word is cut.
+  fw <- getOption("bibliominer.figure_width", 10)
+  fh <- fitted_dims(10, 6, fw)[2]
+  fitted <- lapply(seq_len(nrow(lab)), function(i) {
+    box_label(lab$name[i], lab$w[i] * fw * 0.88, lab$h[i] * fh * 0.85,
+              max(6, min(13, 6 * fw * min(lab$w[i], lab$h[i]))))
+  })
+  lab$text <- vapply(fitted, `[[`, character(1), "text")
+  lab$size <- vapply(fitted, function(f) as.numeric(f$size), numeric(1)) / ggplot2::.pt
   ggplot2::ggplot(df) +
     ggplot2::geom_rect(ggplot2::aes(xmin = x, xmax = x + w, ymin = y, ymax = y + h, fill = I(fill)),
                        colour = "white", linewidth = 0.7) +
@@ -176,6 +184,8 @@ sankey_plot <- function(columns, links, titles, weight = NULL) {
   scale <- min(vapply(Filter(length, columns), function(col) {
     (1 - gap * (length(col) - 1)) / max(sum(size[col]), 1)
   }, numeric(1)))
+  # No node taller than half the plot: a lone theme per period stays a bar, not a wall.
+  scale <- min(scale, 0.5 / max(size))
   pos <- list()
   for (ci in seq_along(columns)) {
     y <- 1
@@ -216,24 +226,44 @@ sankey_plot <- function(columns, links, titles, weight = NULL) {
     p <- pos[[n]]
     data.frame(name = n, x = p[1], bottom = p[2], top = p[3], stringsAsFactors = FALSE)
   }))
-  boxes$right <- boxes$x < last
-  boxes$label <- short_text(sub("^[^:]*: ", "", boxes$name), 30)
+  # Outer columns are labelled outside, the first on its left and the last on its right;
+  # inner columns on their right, over the ribbons, so they carry a white halo.
+  boxes$outside <- boxes$x %in% c(0, last) & last > 0
+  boxes$right <- !boxes$outside | boxes$x == last
+  boxes$label <- tick_label(sub("^[^:]*: ", "", boxes$name), 30, 2)
+  boxes$lx <- ifelse(boxes$right, boxes$x + width + 0.02, boxes$x - 0.02)
+  boxes$ly <- (boxes$bottom + boxes$top) / 2
+  inner <- boxes[!boxes$outside, , drop = FALSE]
+  halo <- if (nrow(inner)) {
+    dx <- 0.0016 * (last + 1.2)
+    dy <- 0.0025
+    do.call(rbind, lapply(seq(0, 7) * pi / 4, function(a) {
+      transform(inner, lx = lx + dx * cos(a), ly = ly + dy * sin(a))
+    }))
+  } else inner
   heads <- data.frame(x = seq_along(titles) - 1 + width / 2, y = 1.04, title = titles)
   p <- ggplot2::ggplot()
   if (length(ribbons)) {
     p <- p + ggplot2::geom_polygon(data = do.call(rbind, ribbons),
                                    ggplot2::aes(x = x, y = y, group = id, fill = I(fill)), alpha = 0.35)
   }
-  p + ggplot2::geom_rect(data = boxes, ggplot2::aes(xmin = x, xmax = x + width, ymin = bottom, ymax = top),
-                         fill = INK) +
-    ggplot2::geom_text(data = boxes, ggplot2::aes(x = ifelse(right, x + width + 0.02, x - 0.02),
-                                                  y = (bottom + top) / 2, label = label,
-                                                  hjust = ifelse(right, 0, 1)),
-                       size = 7 / ggplot2::.pt, colour = INK) +
+  p <- p + ggplot2::geom_rect(data = boxes, ggplot2::aes(xmin = x, xmax = x + width, ymin = bottom, ymax = top),
+                              fill = INK)
+  if (nrow(halo)) {
+    p <- p + ggplot2::geom_text(data = halo, ggplot2::aes(x = lx, y = ly, label = label, hjust = ifelse(right, 0, 1)),
+                                size = 7 / ggplot2::.pt, colour = "white", lineheight = 0.9)
+  }
+  low <- if (nrow(boxes)) min(boxes$bottom) else 0
+  p <- p + ggplot2::geom_text(data = boxes, ggplot2::aes(x = lx, y = ly, label = label, hjust = ifelse(right, 0, 1)),
+                              size = 7 / ggplot2::.pt, colour = INK, lineheight = 0.9) +
     ggplot2::geom_text(data = heads, ggplot2::aes(x = x, y = y, label = title), size = 9 / ggplot2::.pt,
                        fontface = "bold", colour = INK) +
-    ggplot2::coord_cartesian(xlim = c(-0.6, last + 0.6), ylim = c(-0.02, 1.08), expand = FALSE) +
+    ggplot2::coord_cartesian(xlim = c(-0.6, last + 0.6), ylim = c(if (low > 0.1) low - 0.04 else -0.02, 1.08),
+                             expand = FALSE) +
     bare_theme()
+  # When the height cap leaves the lower part empty, the saved figure loses that part.
+  if (low > 0.1) attr(p, "height_scale") <- max((1.12 - low) / 1.10, 0.45)
+  p
 }
 
 #' @rdname dedicated_figures
@@ -277,7 +307,7 @@ trend_topics_plot <- function(table, label = "keyword") {
   top <- max(t$documents)
   if (!top) top <- 1
   t$row <- seq_len(nrow(t))
-  t$text <- tick_label(t[[label]], 34, 1)
+  t$text <- tick_label(t[[label]], 34, 2)
   ggplot2::ggplot(t) +
     ggplot2::geom_segment(ggplot2::aes(x = year_q1, xend = year_q3, y = row, yend = row), colour = base,
                           alpha = 0.35, linewidth = 5 / ggplot2::.pt, lineend = "round") +
@@ -311,7 +341,7 @@ bursts_plot <- function(table, span) {
                           colour = hue, linewidth = 6 / ggplot2::.pt) +
     ggplot2::geom_text(ggplot2::aes(x = hi + 0.6, y = row, label = note), hjust = 0,
                        size = 7.5 / ggplot2::.pt, colour = skin[["text_secondary"]]) +
-    ggplot2::scale_y_reverse(breaks = t$row, labels = tick_label(t$term, 40, 1),
+    ggplot2::scale_y_reverse(breaks = t$row, labels = tick_label(t$term, 48, 2),
                              expand = ggplot2::expansion(add = 0.6)) +
     ggplot2::scale_x_continuous(breaks = integer_breaks, limits = c(lo - 1, hi + 3.5)) +
     ggplot2::labs(x = "Year (thick bar: burst; numbers: strength, burst years)", y = NULL) +
@@ -406,9 +436,12 @@ thematic_map_plot <- function(result, labels = 3) {
   if (is.null(t) || !nrow(t)) stop("thematic map without clusters", call. = FALSE)
   skin <- chrome("light")
   pal <- categorical("light")
+  fw <- getOption("bibliominer.figure_width", 9)
+  scale <- fw / 9                    # below 1 at a journal's column width
+  narrow <- fw < 6
   top <- max(t$occurrences)
   if (!top) top <- 1
-  t$area <- pmax(30, 2200 * t$occurrences / top)
+  t$area <- pmax(30 * scale, 2200 * scale * scale * t$occurrences / top)
   t$fill <- vapply(t$quadrant, function(q) pal[(QUADRANTS[[q]] %||% list("", 0, 1))[[3]]], character(1))
   t$text <- vapply(seq_len(nrow(t)), function(i) {
     terms <- py_strip(strsplit(as.character(t$terms[i]), ",", fixed = TRUE)[[1]])
@@ -421,31 +454,43 @@ thematic_map_plot <- function(result, labels = 3) {
   md <- result$medians$density %||% stats::median(t$density)
   counts <- table(factor(t$quadrant, levels = names(QUADRANTS)))
   key <- vapply(names(QUADRANTS), function(q) sprintf("%s (%d)", QUADRANTS[[q]][[1]], counts[[q]]), character(1))
-  corners <- data.frame(label = vapply(QUADRANTS, `[[`, character(1), 1),
+  corner_names <- vapply(QUADRANTS, `[[`, character(1), 1)
+  if (narrow) corner_names <- unname(tick_label(corner_names, 16, 2))   # "Emerging or / declining themes"
+  corners <- data.frame(label = corner_names,
                         x = ifelse(vapply(QUADRANTS, function(q) q[[2]][1], numeric(1)) == 1, Inf, -Inf),
                         y = ifelse(vapply(QUADRANTS, function(q) q[[2]][2], numeric(1)) == 1, Inf, -Inf))
   corners$hjust <- ifelse(is.finite(corners$x) | corners$x > 0, 1.05, -0.05)
   corners$vjust <- ifelse(corners$y > 0, 1.5, -0.5)
   legend_df <- data.frame(x = t$centrality[1], y = t$density[1], q = factor(key, levels = key))
+  words <- free_labels(t, corners, fw, fitted_dims(9, 7, fw)[2], if (narrow) 7 else 9, labels,
+                       panel_height = if (narrow) 0.5 else 0.62)
   ggplot2::ggplot(t, ggplot2::aes(x = centrality, y = density)) +
     ggplot2::geom_vline(xintercept = mc, colour = skin[["muted"]], linetype = "dashed", linewidth = 0.35) +
     ggplot2::geom_hline(yintercept = md, colour = skin[["muted"]], linetype = "dashed", linewidth = 0.35) +
     ggplot2::geom_point(ggplot2::aes(size = I(sqrt(area) / ggplot2::.pt), fill = I(fill)), shape = 21,
                         colour = "white", stroke = 0.6, alpha = 0.55) +
-    ggplot2::geom_text(ggplot2::aes(label = text), size = 7 / ggplot2::.pt, colour = INK, lineheight = 0.95,
-                       check_overlap = TRUE) +
-    ggplot2::geom_text(data = corners, ggplot2::aes(x = x, y = y, label = label, hjust = hjust, vjust = vjust),
-                       size = 9 / ggplot2::.pt, fontface = "bold", colour = skin[["text_secondary"]]) +
+    ggplot2::geom_text(data = corners, ggplot2::aes(x = x, y = y, label = label, hjust = I(hjust),
+                                                    vjust = I(vjust)),
+                       size = (if (narrow) 7 else 9) / ggplot2::.pt, fontface = "bold",
+                       colour = skin[["text_secondary"]], lineheight = 0.95, show.legend = FALSE) +
+    ggplot2::geom_text(data = words, ggplot2::aes(x = x, y = y, label = label, hjust = I(hjust),
+                                                  vjust = I(vjust)),
+                       size = 7 / ggplot2::.pt, colour = INK, lineheight = 1.05, show.legend = FALSE) +
     ggplot2::geom_point(data = legend_df, ggplot2::aes(x = x, y = y, colour = q), alpha = 0) +
     ggplot2::scale_colour_manual(values = pal[vapply(QUADRANTS, `[[`, numeric(1), 3)],
-                                 name = "Bubble area: occurrences of the cluster's terms \u00b7 dashed lines: medians",
-                                 guide = ggplot2::guide_legend(override.aes = list(alpha = 0.7, size = 3), nrow = 1,
+                                 name = paste0("Bubble area: occurrences of the cluster's terms",
+                                               if (narrow) "\n" else " \u00b7 ", "dashed lines: medians"),
+                                 guide = ggplot2::guide_legend(override.aes = list(alpha = 0.7, size = 3),
+                                                               nrow = if (narrow) 4 else 1,
                                                                title.position = "top")) +
     ggplot2::scale_x_continuous(expand = ggplot2::expansion(mult = 0.16)) +
     ggplot2::scale_y_continuous(expand = ggplot2::expansion(mult = 0.16)) +
-    ggplot2::labs(x = "Centrality (relevance degree)", y = "Density (development degree)") +
-    base_theme("light", "none") + ggplot2::theme(legend.position = "bottom",
-                                                 legend.title = ggplot2::element_text(size = 7.5))
+    ggplot2::labs(x = if (narrow) "Centrality" else "Centrality (relevance degree)",
+                  y = if (narrow) "Density" else "Density (development degree)") +
+    base_theme("light", "none") +
+    ggplot2::theme(legend.position = "bottom",
+                   legend.title = ggplot2::element_text(size = if (narrow) 6.5 else 7.5),
+                   legend.text = ggplot2::element_text(size = if (narrow) 7 else 8))
 }
 
 #' @rdname dedicated_figures
@@ -491,23 +536,32 @@ density_map_plot <- function(density, graph, labels = 15) {
   lab <- NULL
   if (!is.null(nodes) && all(c("x", "y") %in% names(nodes))) {
     lab <- utils::head(nodes[py_order(-nodes$occurrences), ], labels)
-    lab$text <- short_text(lab$label, 22)
+    lab$text <- tick_label(lab$label, 22, 2)
   }
+  # Smoothed between the cells: the grid is a sampling of a continuous surface.
   p <- ggplot2::ggplot(df, ggplot2::aes(x = x, y = y, fill = value)) +
-    ggplot2::geom_tile(width = diff(range(density$x)) / (length(density$x) - 1),
-                       height = diff(range(density$y)) / (length(density$y) - 1)) +
+    ggplot2::geom_raster(interpolate = TRUE) +
     ggplot2::scale_fill_gradientn(colours = YLORRD) +
     ggplot2::coord_equal(expand = FALSE) + bare_theme()
   if (!is.null(lab)) {
+    # A white outline keeps the labels readable on the dark red centre: the
+    # label drawn in white around itself, then in ink on top.
+    d <- 0.0025 * max(diff(range(density$x)), diff(range(density$y)))
+    for (a in seq(0, 2 * pi, length.out = 9)[-9]) {
+      p <- p + ggplot2::geom_text(data = lab, ggplot2::aes(x = x, y = y, label = text),
+                                  inherit.aes = FALSE, size = 8 / ggplot2::.pt, colour = "#ffffff",
+                                  position = ggplot2::position_nudge(x = d * cos(a), y = d * sin(a)))
+    }
     p <- p + ggplot2::geom_text(data = lab, ggplot2::aes(x = x, y = y, label = text), inherit.aes = FALSE,
-                                size = 7 / ggplot2::.pt, colour = INK)
+                                size = 8 / ggplot2::.pt, colour = INK)
   }
   p
 }
 
 #' @rdname dedicated_figures
 #' @export
-heatmap_plot <- function(table, value = "documents", unit = "", row = "row", column = "column") {
+heatmap_plot <- function(table, value = "documents", unit = "", row = "row", column = "column",
+                         diverging = FALSE) {
   t <- table[!is.na(table[[row]]) & !is.na(table[[column]]), , drop = FALSE]
   if (!nrow(t)) stop("empty matrix", call. = FALSE)
   rows <- unique(as.character(t[[row]]))
@@ -518,20 +572,89 @@ heatmap_plot <- function(table, value = "documents", unit = "", row = "row", col
   df <- data.frame(r = factor(as.character(t[[row]]), levels = rev(rows)),
                    c = factor(as.character(t[[column]]), levels = cols),
                    v = as.numeric(t[[value]]), stringsAsFactors = FALSE)
-  top <- suppressWarnings(max(df$v, na.rm = TRUE))
+  top <- suppressWarnings(max(if (diverging) abs(df$v) else df$v, na.rm = TRUE))
   if (!is.finite(top) || !top) top <- 1
   df$text <- paste0(formatC(df$v, format = "g"), unit)
-  df$ink <- ifelse(df$v > 0.55 * top, "#ffffff", "#3b3f45")
+  df$ink <- ifelse(abs(df$v) > 0.55 * top, "#ffffff", "#3b3f45")
+  fill <- if (diverging) {
+    ggplot2::scale_fill_gradientn(colours = DIVERGING, limits = c(-top, top), guide = "none")
+  } else {
+    ggplot2::scale_fill_gradientn(colours = c("#ffffff", SEQUENTIAL_BLUE), limits = c(0, top),
+                                  guide = "none")
+  }
   ggplot2::ggplot(df, ggplot2::aes(x = c, y = r)) +
     ggplot2::geom_tile(ggplot2::aes(fill = v), colour = "#ffffff", linewidth = 0.8) +
     ggplot2::geom_text(ggplot2::aes(label = text, colour = I(ink)), size = 7 / ggplot2::.pt) +
-    ggplot2::scale_fill_gradientn(colours = c("#ffffff", SEQUENTIAL_BLUE), limits = c(0, top),
-                                  guide = "none") +
-    ggplot2::scale_x_discrete(labels = function(x) short_text(x, 22)) +
-    ggplot2::scale_y_discrete(labels = function(x) short_text(x, 30)) +
+    fill +
+    ggplot2::scale_x_discrete(labels = function(x) tick_label(x, 22, 2)) +
+    ggplot2::scale_y_discrete(labels = function(x) tick_label(x, 30, 2)) +
     ggplot2::labs(x = NULL, y = NULL) +
     ggplot2::theme_minimal(base_size = 9) +
     ggplot2::theme(panel.grid = ggplot2::element_blank(),
                    axis.text.x = ggplot2::element_text(angle = 40, hjust = 1, colour = "#3b3f45"),
                    axis.text.y = ggplot2::element_text(colour = "#3b3f45"))
+}
+
+# Each cluster named by as many of its terms as fit without covering another
+# name or a quadrant's name: first in the bubble, then above, below, beside it
+# (the rule of the Python renderer). Positions are worked out in points, on an
+# estimate of the panel of a `width_in` x `height_in` figure.
+free_labels <- function(t, corners, width_in, height_in, corner_size, labels, panel_height = 0.62) {
+  pw <- width_in * 72 * 0.82
+  ph <- height_in * 72 * panel_height
+  xr <- range(t$centrality)
+  yr <- range(t$density)
+  xr <- xr + c(-1, 1) * 0.16 * max(diff(xr), 1e-9)
+  yr <- yr + c(-1, 1) * 0.16 * max(diff(yr), 1e-9)
+  to_x <- function(v) (v - xr[1]) / diff(xr) * pw
+  to_y <- function(v) (v - yr[1]) / diff(yr) * ph
+  box <- function(cx, cy, w, h, hj, vj) c(cx - w * hj, cy - h * vj, cx + w * (1 - hj), cy + h * (1 - vj))
+  size_of <- function(lines, pt) c(0.6 * pt * max(nchar(lines)) * 1.04, 1.2 * pt * length(lines) * 1.1)
+  kept <- list()
+  for (k in seq_len(nrow(corners))) {
+    lines <- strsplit(corners$label[k], "\n", fixed = TRUE)[[1]]
+    # Bold, and set off the frame by half a line (vjust 1.5 or -0.5).
+    d <- size_of(lines, corner_size) * c(1.15, 1) + c(0, 0.6 * corner_size)
+    right <- corners$x[k] > 0
+    top <- corners$y[k] > 0
+    kept[[k]] <- c(if (right) pw - d[1] else 0, if (top) ph - d[2] else 0,
+                   if (right) pw else d[1], if (top) ph else d[2])
+  }
+  overlaps <- function(b) {
+    if (b[1] < 0 || b[2] < 0 || b[3] > pw || b[4] > ph) return(TRUE)
+    any(vapply(kept, function(o) b[1] < o[3] && o[1] < b[3] && b[2] < o[4] && o[2] < b[4], logical(1)))
+  }
+  out <- list()
+  for (i in seq_len(nrow(t))) {
+    terms <- py_strip(strsplit(as.character(t$terms[i]), ",", fixed = TRUE)[[1]])
+    terms <- terms[nzchar(terms)]
+    if (!length(terms)) terms <- as.character(t$label[i])
+    terms <- short_text(utils::head(terms, max(1, labels)), 26)
+    r <- sqrt(t$area[i]) / 2
+    cx <- to_x(t$centrality[i])
+    cy <- to_y(t$density[i])
+    offsets <- list(c(0, 0, 0.5, 0.5), c(0, r + 4, 0.5, 0), c(0, -r - 4, 0.5, 1),
+                    c(r + 4, 0, 0, 0.5), c(-r - 4, 0, 1, 0.5))
+    placed <- FALSE
+    for (count in rev(seq_along(terms))) {
+      lines <- terms[seq_len(count)]
+      d <- size_of(lines, 7)
+      for (o in offsets) {
+        b <- box(cx + o[1], cy + o[2], d[1], d[2], o[3], o[4])
+        if (overlaps(b)) next
+        kept[[length(kept) + 1L]] <- b
+        out[[length(out) + 1L]] <- data.frame(
+          x = t$centrality[i] + o[1] / pw * diff(xr), y = t$density[i] + o[2] / ph * diff(yr),
+          label = paste(lines, collapse = "\n"), hjust = o[3], vjust = o[4], stringsAsFactors = FALSE)
+        placed <- TRUE
+        break
+      }
+      if (placed) break
+    }
+  }
+  if (!length(out)) {
+    return(data.frame(x = numeric(), y = numeric(), label = character(), hjust = numeric(),
+                      vjust = numeric(), stringsAsFactors = FALSE))
+  }
+  do.call(rbind, out)
 }

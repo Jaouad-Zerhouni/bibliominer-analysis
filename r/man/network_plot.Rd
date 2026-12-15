@@ -14,7 +14,9 @@ network_plot(
   title = "",
   mode = "light",
   width = 9,
-  height = 7
+  height = 7,
+  directed = FALSE,
+  year_axis = FALSE
 )
 
 render_network(
@@ -29,7 +31,9 @@ render_network(
   mode = "light",
   width = 9,
   height = 7,
-  dpi = 200
+  dpi = 200,
+  directed = FALSE,
+  year_axis = FALSE
 )
 }
 \arguments{
@@ -47,6 +51,11 @@ occurrences).}
 \item{title}{Title written above the map.}
 
 \item{mode}{"light" or "dark".}
+
+\item{directed}{Arrows from source to target.}
+
+\item{year_axis}{The horizontal coordinate is a year, and the axis shows it
+(see \code{\link[=chronological_layout]{chronological_layout()}}).}
 
 \item{fmt, path, width, height, dpi}{The image: format, file, size in inches,
 resolution.}

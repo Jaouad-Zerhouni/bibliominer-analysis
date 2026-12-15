@@ -201,12 +201,17 @@ bradford <- function(corpus, zones = 3) {
   for (i in seq_len(nrow(counts))) {
     assigned[i] <- zone
     acc <- acc + counts$documents[i]
+    # `while`: a journal can fill two zones at once.
     while (zone < zones && acc >= target * zone) zone <- zone + 1L
   }
   counts[, zone := assigned]
   summary <- counts[, list(sources = .N, documents = sum(documents)), keyby = "zone"]
+  # A zone filled by the journal before it is listed with no source, not left out.
+  summary <- summary[data.table::data.table(zone = seq_len(zones)), on = "zone"]
+  summary[is.na(sources), `:=`(sources = 0L, documents = 0L)]
   s <- summary$sources
-  ratios <- if (length(s) > 1) s[-1][s[-length(s)] > 0] / s[-length(s)][s[-length(s)] > 0] else numeric()
+  both <- if (length(s) > 1) s[-length(s)] > 0 & s[-1] > 0 else logical()
+  ratios <- s[-1][both] / s[-length(s)][both]
   multiplier <- if (length(ratios)) mean(ratios) else NaN
   list(table = as_result(counts[, c("rank", "source", "documents", "cumulative", "zone")]),
        zones = as_result(summary), multiplier = py_round(multiplier, 2),

@@ -25,6 +25,8 @@ documents_with_authors <- function(corpus, authors) {
   unique(a$eid[hit])
 }
 
+# A name the cleaning qualified with its country, "Deloitte (United States)",
+# is also found by its plain name, "Deloitte".
 documents_with_institutions <- function(corpus, institutions) {
   wanted <- loose_key(as.character(institutions))
   f <- corpus$affiliations
@@ -34,7 +36,8 @@ documents_with_institutions <- function(corpus, institutions) {
     if (col %in% names(f)) {
       v <- f[[col]]
       v[is.na(v)] <- ""
-      hit <- hit | loose_key(v) %in% wanted
+      hit <- hit | loose_key(v) %in% wanted |
+        loose_key(stringi::stri_replace_first_regex(v, "\\s*\\([^()]*\\)\\s*$", "")) %in% wanted
     }
   }
   unique(f$eid[hit])

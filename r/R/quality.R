@@ -107,32 +107,42 @@ table_completeness <- function(corpus) {
 duplicates <- function(corpus) {
   check_corpus(corpus)
   empty <- data.frame(kind = character(), key = character(), documents = integer(),
-                      titles = character())
+                      titles = character(), status = character())
   docs <- corpus$documents
   if (!nrow(docs)) return(empty)
-  titles_of <- function(t) {
-    t <- ifelse(is.na(t), "None", t)
-    paste(substr(t, 1, 60), collapse = " | ")
-  }
+  short <- function(t) ifelse(is.na(t), "None", substr(t, 1, 60))
   rows <- list()
-  if ("doi" %in% names(docs)) {
-    d <- docs[is_filled(docs$doi)]
-    key <- py_lower(py_strip(d$doi))
-    for (k in py_sort(unique(key))) {
-      sel <- key == k
-      if (sum(sel) > 1) rows[[length(rows) + 1L]] <- list(kind = "DOI", key = k, documents = sum(sel),
-                                                          titles = titles_of(d$title[sel]))
+  if (DUPLICATES_REMOVED %in% names(docs)) {
+    kept <- docs[is_filled(docs[[DUPLICATES_REMOVED]])]
+    has_doi <- if ("doi" %in% names(kept)) is_filled(kept$doi) else rep(FALSE, nrow(kept))
+    found <- lapply(seq_len(nrow(kept)), function(i) {
+      left <- as.character(kept[[DUPLICATES_REMOVED]][i])
+      if (has_doi[i]) {
+        kind <- "DOI"
+        key <- py_lower(py_strip(as.character(kept$doi[i])))
+      } else {
+        kind <- "Title"
+        key <- substr(normalize_title(kept$title[i]), 1, 80)
+      }
+      year <- year_text(kept$year[i])
+      here <- if (nzchar(year)) sprintf("%s (%s)", kept$eid[i], year) else as.character(kept$eid[i])
+      list(kind = kind, key = key, documents = 1L + length(strsplit(left, "; ", fixed = TRUE)[[1]]),
+           titles = short(kept$title[i]),
+           status = sprintf("Counted once: %s kept, %s left out", here, left))
+    })
+    if (length(found)) {
+      rows <- found[py_order(vapply(found, `[[`, "", "kind"), vapply(found, `[[`, "", "key"))]
     }
   }
   if ("title" %in% names(docs)) {
     key <- normalize_title(docs$title)
-    seen <- vapply(rows, `[[`, character(1), "key")
     ok <- nchar(key) >= 25
     for (k in py_sort(unique(key[ok]))) {
       sel <- ok & key == k
-      if (sum(sel) > 1 && !k %in% seen) {
+      if (sum(sel) > 1) {
         rows[[length(rows) + 1L]] <- list(kind = "Title", key = substr(k, 1, 80), documents = sum(sel),
-                                          titles = titles_of(docs$title[sel]))
+                                          titles = paste(short(docs$title[sel]), collapse = " | "),
+                                          status = "Counted separately: different DOI, year or authors")
       }
     }
   }

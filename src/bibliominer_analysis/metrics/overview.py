@@ -75,8 +75,11 @@ def main_information(corpus) -> Dict[str, Any]:
     refs_per_doc = (round(float(refs.groupby("eid").size().mean()), 1)
                     if not refs.empty else 0.0)
 
+    # Versions of a document listed twice, left out of every count.
+    left = docs["duplicates_removed"].dropna() if "duplicates_removed" in docs.columns else []
     return {
         "documents": n_docs,
+        "duplicates_removed": int(sum(len(str(v).split("; ")) for v in left)),
         "year_min": y_min,
         "year_max": y_max,
         "timespan": ("%d-%d" % (y_min, y_max)) if y_min is not None else None,

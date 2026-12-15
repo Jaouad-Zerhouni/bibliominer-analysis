@@ -24,13 +24,17 @@ filter_corpus(
   quartiles = NULL,
   scimago = NULL,
   exclude = NULL,
-  cities = NULL
+  cities = NULL,
+  funded = NULL,
+  collaboration = NULL
 )
 }
 \arguments{
 \item{corpus}{A \code{bibliominer_corpus}.}
 
-\item{years}{A range \code{c(min, max)} or a vector of years.}
+\item{years}{A range \code{c(first, last)}, an end left open with \code{NA}
+(\code{c(2020, NA)}: 2020 onwards); a list keeps those years only
+(\code{list(2015, 2020)}: 2015 and 2020), and so does a vector of another length.}
 
 \item{doc_types, countries, sources}{Values of the document type, the
 affiliation country and the source title.}
@@ -80,6 +84,14 @@ the language go.}
 
 \item{cities}{The documents with an affiliation in one of these cities
 (the city of the cleaned affiliation).}
+
+\item{funded}{\code{TRUE} for the documents with Funding Details or Funding
+Texts filled, \code{FALSE} for those without; a file without these columns
+keeps no document either way.}
+
+\item{collaboration}{One or more of \code{"single"} (one author), \code{"national"}
+(several authors, at most one country) and \code{"international"} (two
+countries or more).}
 }
 \value{
 A \code{bibliominer_corpus}.

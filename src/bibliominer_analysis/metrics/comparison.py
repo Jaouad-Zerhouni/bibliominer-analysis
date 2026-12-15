@@ -2,6 +2,8 @@
 
 - `cross_table`: the documents of each value of one field carrying each value of
   another (countries by themes, institutions by themes);
+- `specialization`: the activity index and the relative specialisation
+  index of each country or institution in each theme;
 - `collaboration_matrix`: the documents co-signed by two countries or two
   institutions, the units grouped by community;
 - `compare_periods`: the ranking of one field in two periods, with the change
@@ -70,6 +72,52 @@ def cross_table(corpus, rows: str = "countries", columns: str = "keywords",
                        "total": int(row_counts[a])} for a in top_rows for b in top_cols])
     t["share"] = (100 * t["documents"] / t["total"]).round(1)
     return t.drop(columns="total")
+
+
+def specialization(corpus, rows: str = "countries", columns: str = "keywords",
+                   n_rows: int = 10, n_columns: int = 10) -> pd.DataFrame:
+    """Activity index and relative specialisation index (RSI) of each row
+    value in each column value: is a country more present in a theme than
+    in the corpus as a whole?
+
+        AI = (D_rc / D_r) / (D_c / D)        RSI = (AI - 1) / (AI + 1)
+
+    D counts the documents that have a value of both fields, D_r those of row
+    value r, D_c those of column value c, D_rc those of both (full counting).
+    AI = 1 (RSI = 0): the same weight as in the corpus; AI = 2: twice;
+    RSI runs from -1 (absent) to 1. The `n_rows` and `n_columns` values
+    found in most of those documents are kept, every pair listed.
+
+    Columns: ``row``, ``column``, ``documents``, ``activity_index``, ``rsi``.
+    """
+    _check(rows)
+    _check(columns)
+    if rows == columns:
+        raise ValueError("rows and columns must be two different fields")
+    empty = pd.DataFrame(columns=["row", "column", "documents", "activity_index", "rsi"])
+    by_row, by_col = _values_by_doc(corpus, rows), _values_by_doc(corpus, columns)
+    both = {eid for eid, vals in by_row.items() if vals and by_col.get(eid)}
+    if not both:
+        return empty
+    total = len(both)
+    row_counts, col_counts = _counts(by_row, both), _counts(by_col, both)
+    top_rows = [v for v, _ in top_by_count(row_counts, n_rows)]
+    top_cols = [v for v, _ in top_by_count(col_counts, n_columns)]
+    keep_rows, keep_cols = set(top_rows), set(top_cols)
+    pairs: Counter = Counter()
+    for eid in both:
+        for a in by_row[eid] & keep_rows:
+            for b in by_col[eid] & keep_cols:
+                pairs[(a, b)] += 1
+    out = []
+    for a in top_rows:
+        for b in top_cols:
+            d = int(pairs.get((a, b), 0))
+            ai = (d / row_counts[a]) / (col_counts[b] / total)
+            out.append({"row": a, "column": b, "documents": d,
+                        "activity_index": round(ai, 2),
+                        "rsi": round((ai - 1) / (ai + 1), 3)})
+    return pd.DataFrame(out, columns=list(empty.columns))
 
 
 def collaboration_matrix(corpus, unit: str = "countries", n: int = 15) -> pd.DataFrame:

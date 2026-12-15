@@ -12,11 +12,14 @@ from bibliominer_analysis.metrics import text as tx
 from bibliominer_analysis.networks import analysis as netan
 
 
-def _doc(i, title="A long and perfectly ordinary document title",
+def _doc(i, title=None,
          abstract="", year=2020, authors="1:A.", source="J1", refs="",
          doi="", kws="alpha"):
     return {
-        "Title": title, "Year": str(year), "Cited by": "0", "EID": "eid-%d" % i,
+        # Each document its own title: two with the same title, year and authors
+        # are one document listed twice.
+        "Title": title or "A long and perfectly ordinary document title %d" % i,
+        "Year": str(year), "Cited by": "0", "EID": "eid-%d" % i,
         "Source title": source, "Document Type": "Article", "Authors": authors,
         "Author Keywords": kws, "Abstract": abstract, "DOI": doi,
         "References": refs,

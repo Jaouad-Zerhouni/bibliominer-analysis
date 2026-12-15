@@ -14,7 +14,8 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-from .palette import RENDER_RC, SEQUENTIAL_BLUE, categorical, no_timestamp, short_text
+from .palette import (DIVERGING, RENDER_RC, SEQUENTIAL_BLUE, box_label, categorical,
+                      fitted_size, no_timestamp, short_text, tick_label)
 
 _INK = "#3b3f45"
 
@@ -23,7 +24,7 @@ def _figure(width: float, height: float, dpi: int):
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    fig, ax = plt.subplots(figsize=(width, height), dpi=dpi)
+    fig, ax = plt.subplots(figsize=fitted_size(width, height), dpi=dpi)
     fig.patch.set_facecolor("white")
     return plt, fig, ax
 
@@ -93,15 +94,18 @@ def render_treemap(table: pd.DataFrame, label: str = "keyword", value: str = "do
     t = table[[label, value]].dropna()
     t = t[t[value] > 0].sort_values(value, ascending=False, kind="stable").head(n)
     plt, fig, ax = _figure(10, 6, dpi)
+    fw, fh = fig.get_size_inches()
     pal = categorical("light")
     from matplotlib.patches import Rectangle
     for i, ((rx, ry, rw, rh), name) in enumerate(zip(_squarify(list(t[value])), t[label])):
         ax.add_patch(Rectangle((rx, ry), rw, rh, facecolor=pal[i % len(pal)],
                                edgecolor="white", linewidth=2))
         if rw * rh > 0.004:
-            size = max(6, min(13, 60 * min(rw, rh)))
-            ax.text(rx + rw / 2, ry + rh / 2, short_text(name, int(rw * 60) + 4),
-                    ha="center", va="center", fontsize=size, color="white")
+            # Wrapped inside its box, the font reduced before a word is cut.
+            text, size = box_label(name, rw * fw * 0.88, rh * fh * 0.85,
+                                   max(6, min(13, 6 * fw * min(rw, rh))))
+            ax.text(rx + rw / 2, ry + rh / 2, text, ha="center", va="center",
+                    fontsize=size, color="white", linespacing=1.05)
     ax.set_xlim(0, 1)
     ax.set_ylim(0, 1)
     _bare(ax)
@@ -166,6 +170,8 @@ def _sankey(ax, columns: List[List[str]], links: List[Tuple[str, str, float]],
     gap = 0.02
     scale = min((1 - gap * (len(col) - 1)) / max(sum(size[n] for n in col), 1)
                 for col in columns if col)
+    # No node taller than half the plot: a lone theme per period stays a bar, not a wall.
+    scale = min(scale, 0.5 / max(size.values()))
     pos: Dict[str, list] = {}
     for ci, col in enumerate(columns):
         y = 1.0
@@ -196,17 +202,32 @@ def _sankey(ax, columns: List[List[str]], links: List[Tuple[str, str, float]],
         ax.add_patch(PathPatch(MPath(verts, codes), facecolor=c, alpha=0.35,
                                edgecolor="none"))
     last = len(columns) - 1
+    from matplotlib import patheffects
+    halo = [patheffects.withStroke(linewidth=2.5, foreground="white")]
     for n, (ci, bottom, top, _, _) in pos.items():
         ax.add_patch(Rectangle((ci, bottom), width, top - bottom, facecolor=_INK))
-        right = ci < last
+        # The outer columns name their nodes outside, away from the flows; the
+        # inner ones on a white outline over them.
+        outside = ci in (0, last) and last > 0
+        right = ci == last if outside else True
         ax.text(ci + width + 0.02 if right else ci - 0.02, (bottom + top) / 2,
-                short_text(n.split(": ", 1)[-1], 30), fontsize=7,
-                ha="left" if right else "right", va="center", color=_INK)
+                tick_label(n.split(": ", 1)[-1], 30, 2), fontsize=7, linespacing=1.05,
+                ha="left" if right else "right", va="center", color=_INK,
+                path_effects=None if outside else halo, zorder=4)
     for ci, title in enumerate(titles):
         ax.text(ci + width / 2, 1.04, title, ha="center", fontsize=9, weight="bold",
                 color=_INK)
     ax.set_xlim(-0.6, last + 0.6)
-    ax.set_ylim(-0.02, 1.08)
+    # When the height cap leaves the lower part empty, the figure loses that part
+    # instead of showing a blank band.
+    low = min(p[1] for p in pos.values()) if pos else 0.0
+    if low > 0.1:
+        ax.set_ylim(low - 0.04, 1.08)
+        fig = ax.figure
+        w, h = fig.get_size_inches()
+        fig.set_size_inches(w, h * max((1.12 - low) / 1.10, 0.45))
+    else:
+        ax.set_ylim(-0.02, 1.08)
     _bare(ax)
 
 
@@ -277,7 +298,7 @@ def render_trend_topics(table: pd.DataFrame, label: str = "keyword", fmt: str = 
         ax.annotate(f"{int(d)}", (end, y), xytext=(8, 0), textcoords="offset points",
                     va="center", fontsize=7, color=skin["text_secondary"])
     ax.set_yticks(rows)
-    ax.set_yticklabels([tick_label(v, 34, 1) for v in t[label]], fontsize=8)
+    ax.set_yticklabels([tick_label(v, 34, 2) for v in t[label]], fontsize=8)
     ax.invert_yaxis()                       # the oldest at the top
     ax.set_xlim(lo - 0.8, hi + 1.2)
     ax.xaxis.set_major_locator(MaxNLocator(integer=True))
@@ -319,7 +340,7 @@ def render_bursts(table: pd.DataFrame, span: Tuple[int, int], fmt: str = "png",
                     textcoords="offset points", va="center", fontsize=7.5,
                     color=skin["text_secondary"])
     ax.set_yticks(rows)
-    ax.set_yticklabels([tick_label(v, 40, 1) for v in t["term"]], fontsize=8)
+    ax.set_yticklabels([tick_label(v, 48, 2) for v in t["term"]], fontsize=8)
     ax.invert_yaxis()
     ax.set_xlim(lo - 1, hi + 1)
     ax.xaxis.set_major_locator(MaxNLocator(integer=True))
@@ -464,11 +485,13 @@ def render_thematic_map(result: Dict[str, Any], labels: int = 3, fmt: str = "png
     skin = chrome("light")
     pal = categorical("light")
     plt, fig, ax = _figure(9, 7, dpi)
+    scale = fig.get_figwidth() / 9      # below 1 at a journal's column width
+    narrow = fig.get_figwidth() < 6
 
     occ = [float(v) for v in t["occurrences"]]
     top = max(occ) or 1.0
     # Area proportional to the occurrences: `s` is an area (points²).
-    sizes = [max(30.0, 2200.0 * v / top) for v in occ]
+    sizes = [max(30.0 * scale, 2200.0 * scale * scale * v / top) for v in occ]
     colours = [pal[_QUADRANTS.get(q, ("", "", 0))[2]] for q in t["quadrant"]]
     xs, ys = [float(v) for v in t["centrality"]], [float(v) for v in t["density"]]
     order = sorted(range(len(t)), key=lambda i: -occ[i])   # the large ones underneath
@@ -481,8 +504,10 @@ def render_thematic_map(result: Dict[str, Any], labels: int = 3, fmt: str = "png
     ax.axvline(mc, color=skin["muted"], linestyle="--", linewidth=0.9, zorder=1)
     ax.axhline(md, color=skin["muted"], linestyle="--", linewidth=0.9, zorder=1)
     ax.margins(0.16)
-    ax.set_xlabel("Centrality (relevance degree)", fontsize=9.5, color=skin["text_secondary"])
-    ax.set_ylabel("Density (development degree)", fontsize=9.5, color=skin["text_secondary"])
+    ax.set_xlabel("Centrality" if narrow else "Centrality (relevance degree)",
+                  fontsize=8 if narrow else 9.5, color=skin["text_secondary"])
+    ax.set_ylabel("Density" if narrow else "Density (development degree)",
+                  fontsize=8 if narrow else 9.5, color=skin["text_secondary"])
     for side in ("top", "right"):
         ax.spines[side].set_visible(False)
     for side in ("left", "bottom"):
@@ -498,7 +523,10 @@ def render_thematic_map(result: Dict[str, Any], labels: int = 3, fmt: str = "png
                "lower right": (0.99, 0.01, "right", "bottom")}
     for name, where, _ in _QUADRANTS.values():
         x, y, ha, va = corners[where]
-        text = ax.text(x, y, name, transform=ax.transAxes, ha=ha, va=va, fontsize=9,
+        if narrow:                           # "Emerging or / declining themes"
+            name = tick_label(name, 16, 2)
+        text = ax.text(x, y, name, transform=ax.transAxes, ha=ha, va=va,
+                       fontsize=7 if narrow else 9,
                        fontweight="bold", color=skin["text_secondary"], zorder=2)
         kept.append(text.get_window_extent(renderer=renderer).expanded(1.02, 1.1))
 
@@ -513,10 +541,12 @@ def render_thematic_map(result: Dict[str, Any], labels: int = 3, fmt: str = "png
                       markerfacecolor=pal[hue], markeredgecolor="white",
                       label=f"{name} ({int(counts.get(q, 0))})")
                for q, (name, _, hue) in _QUADRANTS.items()]
-    legend = ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.09),
-                       ncol=4, frameon=False, fontsize=8,
-                       title="Bubble area: occurrences of the cluster's terms · "
-                             "dashed lines: medians", title_fontsize=7.5)
+    legend = ax.legend(handles=handles, loc="upper center",
+                       bbox_to_anchor=(0.5, -0.24 if narrow else -0.09),
+                       ncol=1 if narrow else 4, frameon=False, fontsize=7 if narrow else 8,
+                       title="Bubble area: occurrences of the cluster's terms"
+                             + ("\n" if narrow else " · ") + "dashed lines: medians",
+                       title_fontsize=6.5 if narrow else 7.5)
     legend.get_title().set_color(skin["text_secondary"])
     for text in legend.get_texts():
         text.set_color(skin["text_secondary"])
@@ -571,12 +601,16 @@ def render_density_map(density: Dict[str, Any], graph: Dict[str, Any], labels: i
     for i, j, v in density["cells"]:
         grid[j][i] = v
     plt, fig, ax = _figure(10, 7, dpi)
+    from matplotlib import patheffects
+    # Smoothed between the cells: the grid is a sampling of a continuous surface.
     ax.imshow(grid, origin="lower", cmap="YlOrRd", aspect="equal",
-              extent=(xs[0], xs[-1], ys[0], ys[-1]))
+              extent=(xs[0], xs[-1], ys[0], ys[-1]), interpolation="bicubic")
+    # A white outline keeps the labels readable on the dark red centre.
+    halo = [patheffects.withStroke(linewidth=2.5, foreground="white")]
     for node in sorted(graph.get("nodes", []), key=lambda n: -n.get("occurrences", 0))[:labels]:
         if "x" in node and "y" in node:
-            ax.text(node["x"], node["y"], short_text(node["label"], 22), fontsize=7,
-                    ha="center", va="center", color="#1f2328")
+            ax.text(node["x"], node["y"], tick_label(node["label"], 22, 2), fontsize=8,
+                    ha="center", va="center", color="#1f2328", path_effects=halo)
     _bare(ax)
     return _bytes(plt, fig, fmt)
 
@@ -585,11 +619,12 @@ def render_density_map(density: Dict[str, Any], graph: Dict[str, Any], labels: i
 
 def render_heatmap(table: pd.DataFrame, value: str = "documents", unit: str = "",
                    row: str = "row", column: str = "column", fmt: str = "png",
-                   dpi: int = 200) -> bytes:
+                   dpi: int = 200, diverging: bool = False) -> bytes:
     """A matrix in one hue, light to dark, from a long table (`cross_table`,
     `collaboration_matrix`): rows and columns in the order of the table, every
     cell written. A cell the table does not list stays blank (the diagonal of a
-    collaboration matrix)."""
+    collaboration matrix). ``diverging``: two hues around a neutral zero, for a
+    value with a sign (`specialization`'s RSI)."""
     import numpy as np
     from matplotlib.colors import LinearSegmentedColormap
     t = table.dropna(subset=[row, column])
@@ -604,19 +639,26 @@ def render_heatmap(table: pd.DataFrame, value: str = "documents", unit: str = ""
     c_at = {v: j for j, v in enumerate(cols)}
     for a, b, v in zip(t[row].map(str), t[column].map(str), t[value]):
         grid[r_at[a], c_at[b]] = float(v)
-    top = float(np.nanmax(grid)) if np.isfinite(grid).any() else 0.0
-    cmap = LinearSegmentedColormap.from_list("bm_seq", ["#ffffff"] + SEQUENTIAL_BLUE)
-    cmap.set_bad("#f3f3f1")
+    if diverging:
+        top = float(np.nanmax(np.abs(grid))) if np.isfinite(grid).any() else 0.0
+        cmap = LinearSegmentedColormap.from_list(
+            "bm_div", DIVERGING).with_extremes(bad="#f3f3f1")
+        low = -(top or 1)
+    else:
+        top = float(np.nanmax(grid)) if np.isfinite(grid).any() else 0.0
+        cmap = LinearSegmentedColormap.from_list(
+            "bm_seq", ["#ffffff"] + SEQUENTIAL_BLUE).with_extremes(bad="#f3f3f1")
+        low = 0
     width = max(6.0, 1.2 + 0.62 * len(cols))
     height = max(3.5, 1.4 + 0.42 * len(rows))
     plt, fig, ax = _figure(width, height, dpi)
-    ax.imshow(np.ma.masked_invalid(grid), cmap=cmap, vmin=0, vmax=top or 1,
+    ax.imshow(np.ma.masked_invalid(grid), cmap=cmap, vmin=low, vmax=top or 1,
               aspect="auto", interpolation="nearest")
     ax.set_xticks(range(len(cols)))
-    ax.set_xticklabels([short_text(c, 22) for c in cols], rotation=40, ha="right",
+    ax.set_xticklabels([tick_label(c, 22, 2) for c in cols], rotation=40, ha="right",
                        fontsize=8, color=_INK)
     ax.set_yticks(range(len(rows)))
-    ax.set_yticklabels([short_text(r, 30) for r in rows], fontsize=8, color=_INK)
+    ax.set_yticklabels([tick_label(r, 30, 2) for r in rows], fontsize=8, color=_INK)
     ax.tick_params(length=0)
     for spine in ax.spines.values():
         spine.set_visible(False)
@@ -632,5 +674,5 @@ def render_heatmap(table: pd.DataFrame, value: str = "documents", unit: str = ""
                 continue
             text = ("%g" % v) + unit
             ax.text(j, i, text, ha="center", va="center", fontsize=7,
-                    color="#ffffff" if top and v > 0.55 * top else _INK)
+                    color="#ffffff" if top and abs(v) > 0.55 * top else _INK)
     return _bytes(plt, fig, fmt)

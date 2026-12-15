@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from ..io.countries import (ATLAS_ALIASES, _atlas, _key, atlas_name, centroids,  # noqa: F401
                             is_country, position)
-from .palette import RENDER_RC, no_timestamp
+from .palette import RENDER_RC, fitted_size, no_timestamp
 
 #: Colour of the countries beyond the eight hues of the palette.
 _OTHER = "#9aa0a6"
@@ -282,7 +282,7 @@ def render_world_map(values: Dict[str, float], value_label: str = "Documents",
     import matplotlib.pyplot as plt
 
     countries = _Countries(values)
-    fig, ax = plt.subplots(figsize=(11, 5.6), dpi=dpi)
+    fig, ax = plt.subplots(figsize=fitted_size(11, 5.6), dpi=dpi)
     fig.patch.set_facecolor("white")
     if links is None:
         _choropleth(fig, ax, countries, value_label, scale, classes)

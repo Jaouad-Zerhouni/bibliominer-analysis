@@ -51,8 +51,11 @@ main_information <- function(corpus) {
   refs_per_doc <- if (nrow(refs)) py_round(mean(refs[, .N, by = "eid"]$N), 1) else 0
   lost10 <- utils::head(lost, 10)
 
+  # Versions of a document listed twice, left out of every count.
+  left <- if ("duplicates_removed" %in% names(docs)) docs$duplicates_removed[!is.na(docs$duplicates_removed)] else character()
   list(
     documents = nrow(docs),
+    duplicates_removed = as.integer(sum(lengths(strsplit(as.character(left), "; ", fixed = TRUE)))),
     year_min = y_min,
     year_max = y_max,
     timespan = if (!is.null(y_min)) sprintf("%d-%d", y_min, y_max) else NULL,

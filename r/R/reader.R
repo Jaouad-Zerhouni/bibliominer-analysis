@@ -15,10 +15,33 @@
 # the quote escaping from a sample and can keep doubled quotes.
 read_export <- function(path) {
   if (!file.exists(path)) stop("No such file: ", path, call. = FALSE)
-  df <- utils::read.csv(path, colClasses = "character", na.strings = "",
-                        check.names = FALSE, fileEncoding = "UTF-8-BOM",
-                        encoding = "UTF-8", strip.white = FALSE, quote = "\"",
-                        comment.char = "")
+  # A file saved again by Excel is often no longer UTF-8 but Windows-1252,
+  # which `read.csv` would stop at the first invalid byte without an error: it
+  # is decoded as such, with a warning. Excel may also put semicolons between
+  # the columns.
+  bytes <- readBin(path, "raw", file.size(path))
+  bytes <- bytes[bytes != as.raw(0)]
+  if (length(bytes) >= 3 && identical(bytes[1:3], as.raw(c(0xef, 0xbb, 0xbf)))) bytes <- bytes[-(1:3)]
+  text <- rawToChar(bytes)
+  if (!validUTF8(text)) {
+    # Five bytes have no character in Windows-1252.
+    undefined <- any(bytes %in% as.raw(c(0x81, 0x8d, 0x8f, 0x90, 0x9d)))
+    text <- iconv(text, from = "CP1252", to = "UTF-8")
+    if (undefined || is.na(text)) {
+      stop("The file is neither UTF-8 nor Windows-1252. Use the file exported by ",
+           "the cleaning, or save it as \"CSV UTF-8 (comma delimited)\".", call. = FALSE)
+    }
+    warning("The file is not in UTF-8, probably saved again by Excel: it is read as ",
+            "Windows-1252. Check the accented letters, or use the file exported by ",
+            "the cleaning.", call. = FALSE)
+  }
+  Encoding(text) <- "UTF-8"
+  head <- sub("\n.*", "", substr(text, 1L, 100000L))
+  count <- function(ch) lengths(regmatches(head, gregexpr(ch, head, fixed = TRUE)))
+  df <- utils::read.csv(text = text, colClasses = "character", na.strings = "",
+                        check.names = FALSE, encoding = "UTF-8", strip.white = FALSE,
+                        quote = "\"", comment.char = "",
+                        sep = if (count(";") > count(",")) ";" else ",")
   data.table::as.data.table(df)
 }
 
@@ -80,7 +103,9 @@ check_cleaned <- function(df) {
 }
 
 # Stable identifier of a document: EID, otherwise DOI, otherwise a hash of the
-# title. Needed to join the six tables together.
+# title. Needed to join the six tables together. Two documents without EID or
+# DOI can share a title ("Preface", "Editorial"): the second becomes "t:...-2",
+# the third "t:...-3", in file order, so that they are never merged.
 doc_ids <- function(df) {
   n <- nrow(df)
   get <- function(name) if (name %in% names(df)) py_cell(df[[name]]) else rep("", n)
@@ -92,6 +117,11 @@ doc_ids <- function(df) {
   for (i in todo) {
     out[i] <- paste0("t:", substr(digest::digest(enc2utf8(py_lower(title[i])), algo = "md5",
                                                  serialize = FALSE), 1, 16))
+  }
+  if (length(todo)) {
+    ids <- out[todo]
+    rank <- stats::ave(seq_along(ids), ids, FUN = seq_along)
+    out[todo] <- ifelse(rank > 1L, paste0(ids, "-", rank), ids)
   }
   none <- !nzchar(out)
   out[none] <- sprintf("row:%d", which(none) - 1L)
@@ -111,7 +141,7 @@ EXPECTED_COLUMNS <- list(
                 cited_by_source = "character", databases = "character", doi = "character",
                 link = "character", abstract = "character", open_access = "character",
                 issn = "character", publisher = "character", stage = "character",
-                correspondence = "character"),
+                correspondence = "character", funding = "character", funded = "logical"),
   authors = c(eid = "character", position = "integer", name = "character",
               full_name = "character", scopus_id = "character"),
   affiliations = c(eid = "character", aff_pos = "integer", raw = "character",
@@ -174,7 +204,11 @@ build_tables <- function(df) {
     issn = empty_na(col(COL_ISSN)),
     publisher = empty_na(col(COL_PUBLISHER)),
     stage = empty_na(col(COL_STAGE)),
-    correspondence = empty_na(col(COL_CORRESPONDENCE))
+    correspondence = empty_na(col(COL_CORRESPONDENCE)),
+    funding = empty_na(col(COL_FUNDING)),
+    # NA when the export has neither funding column: unknown, not unfunded.
+    funded = if (any(c(COL_FUNDING, COL_FUNDING_TEXT) %in% names(df)))
+      nzchar(col(COL_FUNDING)) | nzchar(col(COL_FUNDING_TEXT)) else rep(NA, n)
   )
 
   au_col <- raw(COL_AUTHORS)
@@ -257,7 +291,8 @@ build_tables <- function(df) {
 countries_told_apart <- function(f) {
   if (!"country" %in% names(f)) return(f)
   cty <- py_strip(as.character(f$country))
-  for (col in c("parent1", "parent2")) {
+  # A city written in two countries is two cities too: "Cambridge (United Kingdom)".
+  for (col in c("parent1", "parent2", "city")) {
     if (!col %in% names(f) || !is.character(f[[col]])) next
     v <- f[[col]]
     nm <- py_strip(v)
@@ -322,4 +357,63 @@ unify_spellings <- function(tables) {
     }
   }
   tables
+}
+
+# Duplicates
+
+DUPLICATES_REMOVED <- "duplicates_removed"
+
+year_text <- function(x) {
+  y <- suppressWarnings(as.numeric(as.character(x)))
+  ifelse(is.na(y), "", as.character(as.integer(y)))
+}
+
+# One version of each document listed twice, so that no indicator counts it
+# twice: the same DOI, or, without DOI, the same title (25 characters or more),
+# year and authors. The most complete version stays (most references, then most
+# citations, then the first in the file) and names the others, with their year,
+# in `duplicates_removed`.
+drop_duplicate_documents <- function(tables) {
+  docs <- data.table::as.data.table(tables$documents)
+  if (nrow(docs) < 2) return(tables)
+  filled <- if ("doi" %in% names(docs)) is_filled(docs$doi) else rep(FALSE, nrow(docs))
+  key <- rep("", nrow(docs))
+  key[filled] <- paste0("doi:", py_lower(py_strip(as.character(docs$doi[filled]))))
+  title <- norm_title(docs$title)
+  a <- data.table::as.data.table(tables$authors)
+  a <- a[py_order(a$eid, a$position)]
+  a <- a[!is.na(a$name)]
+  names_ <- a[, list(n = paste(as.character(name), collapse = "; ")), by = "eid"]
+  years <- year_text(docs$year)
+  no_doi <- !filled & !is.na(title) & nchar(title) >= 25
+  who <- names_$n[match(docs$eid[no_doi], names_$eid)]
+  who[is.na(who)] <- ""
+  key[no_doi] <- paste0("title:", title[no_doi], "|", years[no_doi], "|", who)
+  has <- key != ""
+  twice <- unique(key[has][duplicated(key[has])])
+  if (!length(twice)) return(tables)
+  refs <- data.table::as.data.table(tables$references)
+  per <- refs[, list(n = .N), by = "eid"]
+  n_refs <- per$n[match(docs$eid, per$eid)]
+  n_refs[is.na(n_refs)] <- 0L
+  cites <- suppressWarnings(as.numeric(as.character(docs$cited_by)))
+  cites[is.na(cites)] <- 0
+  removed <- character()
+  note <- rep(NA_character_, nrow(docs))
+  for (k in py_sort(twice)) {
+    rows <- which(key == k)
+    best <- rows[py_order(-n_refs[rows], -cites[rows])][1]
+    others <- rows[rows != best]
+    eids <- as.character(docs$eid[others])
+    removed <- c(removed, eids)
+    note[best] <- paste(ifelse(nzchar(years[others]), sprintf("%s (%s)", eids, years[others]), eids),
+                        collapse = "; ")
+  }
+  out <- tables
+  for (nm in TABLE_NAMES) {
+    t <- data.table::as.data.table(tables[[nm]])
+    out[[nm]] <- t[!t$eid %in% removed]
+  }
+  out$documents[, (DUPLICATES_REMOVED) := note[!docs$eid %in% removed]]
+  out
 }

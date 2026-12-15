@@ -317,13 +317,16 @@ def bradford(corpus, zones: int = 3) -> Dict[str, object]:
     summary = (counts.groupby("zone")
                      .agg(sources=("source", "count"),
                           documents=("documents", "sum"))
+                     .reindex(range(1, zones + 1), fill_value=0)
+                     .rename_axis("zone")
                      .reset_index())
+    # A zone filled by the journal before it is listed with no source, not left out.
 
     # Multiplier: mean ratio of the number of sources between successive zones.
     ratios = []
     s = summary["sources"].tolist()
     for i in range(1, len(s)):
-        if s[i - 1] > 0:
+        if s[i - 1] > 0 and s[i] > 0:
             ratios.append(s[i] / s[i - 1])
     multiplier = float(np.mean(ratios)) if ratios else float("nan")
 

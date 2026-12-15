@@ -1,0 +1,160 @@
+"""Topics found in the text by non-negative matrix factorisation (NMF).
+
+The documents x terms matrix (a term counts once per document, weighted by
+log(N / documents with the term), each row scaled to length 1) is factorised
+into documents x topics and topics x terms. A topic is read from its heaviest
+terms; a document belongs to the topic that takes the largest part of it.
+
+Everything is deterministic, with no random start: the first seed is the
+document with the largest weight, each next one the document furthest from the
+seeds already taken; then a fixed number of multiplicative updates (Lee and
+Seung, 2001). The same corpus gives the same topics, in Python and in R.
+"""
+
+from __future__ import annotations
+
+import math
+from collections import Counter
+from typing import Any, Dict, Iterable, List, Optional
+
+import numpy as np
+import pandas as pd
+
+from .local import _doc_frame, _labels
+from .text import FIELDS, _per_document
+
+TOPIC_COLUMNS = ["topic", "label", "terms", "documents", "share", "weight", "mean_year"]
+TERM_COLUMNS = ["topic", "term", "weight"]
+DOCUMENT_COLUMNS = ["topic", "label", "title", "year", "share"]
+YEAR_COLUMNS = ["topic", "year", "documents"]
+
+_EPS = 1e-10
+_START = 0.01
+
+
+def _r10(x: float) -> float:
+    """Comparisons on 10 decimals: the last bits of a matrix product differ
+    from one linear algebra library to another."""
+    return round(float(x), 10)
+
+
+def _argmax(values) -> int:
+    best, at = None, 0
+    for i, v in enumerate(values):
+        r = _r10(v)
+        if best is None or r > best:
+            best, at = r, i
+    return at
+
+
+def _order(values) -> List[int]:
+    """Indices by value, largest first, ties in index order."""
+    return sorted(range(len(values)), key=lambda i: -_r10(values[i]))
+
+
+def _empty(message: str) -> Dict[str, Any]:
+    return {"topics": pd.DataFrame(columns=TOPIC_COLUMNS),
+            "terms": pd.DataFrame(columns=TERM_COLUMNS),
+            "documents": pd.DataFrame(columns=DOCUMENT_COLUMNS),
+            "by_year": pd.DataFrame(columns=YEAR_COLUMNS),
+            "n_documents": 0, "n_terms": 0, "message": message}
+
+
+def topic_model(corpus, k: int = 6, field: str = "both", n_terms: int = 10,
+                min_documents: int = 3, max_share: float = 50.0,
+                max_terms: int = 2000, iterations: int = 300,
+                extra_stopwords: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+    """Topics by NMF over titles and abstracts.
+
+    ``k`` topics; a term is kept when at least ``min_documents`` documents and
+    at most ``max_share`` % of them use it, the ``max_terms`` most used at most.
+    Returns ``topics`` (label, heaviest terms, documents where it dominates,
+    their share, its weight over the corpus, mean year), ``terms`` (the
+    ``n_terms`` heaviest of each topic), ``documents`` (the five documents
+    each topic takes the most of), ``by_year`` (documents per topic and year).
+    """
+    if field not in FIELDS:
+        raise ValueError("unknown field %r: use %s" % (field, ", ".join(FIELDS)))
+    k = int(k)
+    if k < 2:
+        raise ValueError("k must be at least 2")
+    per_doc = _per_document(corpus, field, 1, extra_stopwords)
+    eids = sorted(per_doc)
+    df = Counter()
+    for e in eids:
+        df.update(per_doc[e])
+    n_all = len(eids)
+    kept = [t for t, c in df.items()
+            if c >= min_documents and 100.0 * c / max(n_all, 1) <= max_share]
+    kept.sort(key=lambda t: (-df[t], t))
+    vocab = sorted(kept[:max_terms])
+    col = {t: j for j, t in enumerate(vocab)}
+    rows = [e for e in eids if any(t in col for t in per_doc[e])]
+    n, m = len(rows), len(vocab)
+    if n < k or m < k:
+        return _empty("Too few documents or terms for %d topics." % k)
+
+    X = np.zeros((n, m))
+    for i, e in enumerate(rows):
+        for t in per_doc[e]:
+            j = col.get(t)
+            if j is not None:
+                X[i, j] = math.log(n / df[t])
+    X = X / np.sqrt((X * X).sum(axis=1))[:, None]
+
+    seeds = [_argmax(X.sum(axis=1))]
+    while len(seeds) < k:
+        near = (X @ X[seeds].T).max(axis=1)
+        dist = [-1.0 if i in seeds else 1.0 - near[i] for i in range(n)]
+        seeds.append(_argmax(dist))
+    H = X[seeds] + _START
+    W = X @ H.T
+    for _ in range(int(iterations)):
+        H = H * (W.T @ X) / (W.T @ W @ H + _EPS)
+        W = W * (X @ H.T) / (W @ (H @ H.T) + _EPS)
+    scale = H.sum(axis=1)
+    H = H / scale[:, None]
+    W = W * scale[None, :]
+    P = W / W.sum(axis=1)[:, None]
+
+    weight = P.sum(axis=0) / n
+    order = _order(list(weight))
+    dominant = [order.index(_argmax(P[i])) for i in range(n)]
+
+    docs = _doc_frame(corpus)
+    docs["label"] = _labels(docs)
+    docs = docs.set_index("eid", drop=False)
+    years = [docs.at[e, "year"] if e in docs.index else None for e in rows]
+    years = [None if y is None or pd.isna(y) else int(y) for y in years]
+
+    topics, terms, top_docs, by_year = [], [], [], []
+    known = [y for y in years if y is not None]
+    span = range(min(known), max(known) + 1) if known else range(0)
+    for rank, t in enumerate(order, start=1):
+        heavy = _order(list(H[t]))[:n_terms]
+        words = [vocab[j] for j in heavy]
+        members = [i for i in range(n) if dominant[i] == rank - 1]
+        member_years = [years[i] for i in members if years[i] is not None]
+        topics.append({
+            "topic": rank, "label": " / ".join(words[:3]), "terms": "; ".join(words),
+            "documents": len(members), "share": round(100.0 * len(members) / n, 1),
+            "weight": round(100.0 * float(weight[t]), 1),
+            "mean_year": (round(sum(member_years) / len(member_years), 2)
+                          if member_years else None),
+        })
+        for j in heavy:
+            terms.append({"topic": rank, "term": vocab[j], "weight": round(float(H[t, j]), 4)})
+        for i in _order(list(P[:, t]))[:5]:
+            e = rows[i]
+            top_docs.append({"topic": rank,
+                             "label": docs.at[e, "label"] if e in docs.index else e,
+                             "title": docs.at[e, "title"] if e in docs.index else None,
+                             "year": years[i], "share": round(100.0 * float(P[i, t]), 1)})
+        for y in span:
+            by_year.append({"topic": rank, "year": y,
+                            "documents": sum(1 for i in members if years[i] == y)})
+    return {"topics": pd.DataFrame(topics, columns=TOPIC_COLUMNS),
+            "terms": pd.DataFrame(terms, columns=TERM_COLUMNS),
+            "documents": pd.DataFrame(top_docs, columns=DOCUMENT_COLUMNS),
+            "by_year": pd.DataFrame(by_year, columns=YEAR_COLUMNS),
+            "n_documents": n, "n_terms": m, "message": None}

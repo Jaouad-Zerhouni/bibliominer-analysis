@@ -3,12 +3,21 @@
 \name{comparison}
 \alias{comparison}
 \alias{cross_table}
+\alias{specialization}
 \alias{collaboration_matrix}
 \alias{compare_periods}
 \alias{compare_groups}
 \title{Comparison tables}
 \usage{
 cross_table(
+  corpus,
+  rows = "countries",
+  columns = "keywords",
+  n_rows = 10,
+  n_columns = 10
+)
+
+specialization(
   corpus,
   rows = "countries",
   columns = "keywords",
@@ -45,6 +54,12 @@ percentage of the row value's documents. The \code{n_rows} and \code{n_columns} 
 found in most documents are kept; every pair is listed, zeros included.
 }
 \details{
+\code{specialization()}: the activity index of each row value in each column
+value, \code{AI = (D_rc / D_r) / (D_c / D)}, and the relative specialisation
+index \code{RSI = (AI - 1) / (AI + 1)}, D counting the documents that have a
+value of both fields (full counting). AI = 1 (RSI = 0): the same weight as
+in the corpus; RSI runs from -1 (absent) to 1.
+
 \code{collaboration_matrix()}: the documents co-signed by two of the \code{n} most
 productive countries or institutions, the units grouped by their Louvain
 community in the collaboration network (largest first), then by documents.
@@ -61,6 +76,7 @@ can belong to both.
 \examples{
 corpus <- example_corpus()
 cross_table(corpus, "countries", "keywords", 5, 5)
+specialization(corpus, "countries", "keywords", 5, 5)
 collaboration_matrix(corpus, "countries", 5)
 compare_periods(corpus, c(2015, 2019), c(2020, 2024), "keywords", 10)
 compare_groups(corpus, list(countries = "Morocco"), list(countries = "Spain"), "keywords", 10)

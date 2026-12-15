@@ -258,6 +258,10 @@ bibliographic_coupling <- function(corpus, top_n = 50, min_weight = 2, select = 
     graph$nodes$references <- as.integer(per$n_refs[m])
     graph$nodes$citations <- as.integer(per$citations[m])
   }
+  # Two documents share at most as many references as the shorter list holds:
+  # the similarity measures divide by the references, never by the size
+  # chosen in `select` (citations would give a Salton index above 1).
+  graph$normalize_by <- "references"
   graph
 }
 

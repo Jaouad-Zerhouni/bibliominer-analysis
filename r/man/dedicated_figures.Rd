@@ -43,7 +43,8 @@ heatmap_plot(
   value = "documents",
   unit = "",
   row = "row",
-  column = "column"
+  column = "column",
+  diverging = FALSE
 )
 }
 \arguments{
@@ -66,6 +67,8 @@ minimum height per node.}
 \item{unit}{Text written after each value of a heatmap.}
 
 \item{row, column}{Columns of a heatmap's rows and columns.}
+
+\item{diverging}{Two hues around zero, for a value with a sign.}
 }
 \value{
 A ggplot2 object.
@@ -88,7 +91,8 @@ function returns a ggplot2 plot from the result of the matching analysis;
 \item \code{density_map_plot()}: a \code{\link[=density_grid]{density_grid()}} and the network it was drawn from.
 \item \code{heatmap_plot()}: a matrix in one hue from a long table (\code{\link[=cross_table]{cross_table()}},
 \code{\link[=collaboration_matrix]{collaboration_matrix()}}); \code{value} colours and labels the cells, \code{unit}
-follows each number.
+follows each number; \code{diverging = TRUE} colours a value with a sign in two
+hues around a neutral zero (\code{\link[=specialization]{specialization()}}'s RSI).
 }
 }
 \examples{

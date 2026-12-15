@@ -22,6 +22,11 @@ sorted_authors_per_document <- function(corpus) {
 #' `cai()`: co-authorship index per period (100 = the corpus average).
 #' `authorship_groups()`: 1, 2, 3 and 4+ authors, always the four rows.
 #' `price_law()`: does the square root of the authors produce half?
+#' `collaboration_over_time()`: per publication year, the documents, the
+#' single-authored ones, the authors per document, the degree of
+#' collaboration, the collaboration coefficient, and the documents signed from
+#' two countries or more with their share of the documents with a known
+#' country; every year between the first and the last.
 #'
 #' @param corpus A `bibliominer_corpus`.
 #' @param block_years Years per period of the CAI.
@@ -171,4 +176,65 @@ authorship_groups <- function(corpus) {
                stringsAsFactors = FALSE)
   })
   as_result(do.call(rbind, rows))
+}
+
+#' @rdname collaboration_indicators
+#' @export
+collaboration_over_time <- function(corpus) {
+  check_corpus(corpus)
+  cols <- c("year", "documents", "single_authored", "authors_per_document",
+            "degree_of_collaboration", "collaborative_coefficient",
+            "international_documents", "international_share")
+  d <- corpus$documents
+  docs <- data.frame(eid = d$eid, year = d$year, stringsAsFactors = FALSE)
+  docs <- docs[!is.na(docs$year) & !is.na(docs$eid), , drop = FALSE]
+  if (!nrow(docs)) {
+    return(data.frame(year = integer(), documents = integer(), single_authored = integer(),
+                      authors_per_document = numeric(), degree_of_collaboration = numeric(),
+                      collaborative_coefficient = numeric(), international_documents = integer(),
+                      international_share = numeric()))
+  }
+  per_doc <- authors_per_document(corpus)
+  aff <- corpus$affiliations
+  aff <- aff[nonblank(aff$country)]
+  countries <- aff[, list(n = data.table::uniqueN(country)), by = "eid"]
+  countries <- stats::setNames(countries$n, countries$eid)
+  rows <- lapply(seq(min(docs$year), max(docs$year)), function(y) {
+    eids <- docs$eid[docs$year == y]
+    a <- as.numeric(per_doc[eids])
+    a <- a[!is.na(a)]
+    cn <- countries[eids]
+    cn <- cn[!is.na(cn)]
+    n <- length(a)
+    intl <- sum(cn > 1)
+    data.frame(year = as.integer(y), documents = n, single_authored = sum(a == 1),
+               authors_per_document = if (n) py_round(mean(a), 2) else NA_real_,
+               degree_of_collaboration = if (n) py_round(sum(a > 1) / n, 4) else NA_real_,
+               collaborative_coefficient = if (n) py_round(1 - sum(1 / a) / n, 4) else NA_real_,
+               international_documents = as.integer(intl),
+               international_share = if (length(cn)) py_round(100 * intl / length(cn), 1) else NA_real_)
+  })
+  as_result(do.call(rbind, rows)[cols])
+}
+
+# The values of `filter_corpus(collaboration = )`.
+COLLABORATION_KINDS <- c("single", "national", "international")
+
+# eid -> the document's collaboration: "international" (affiliations in two countries or more,
+# whatever the number of authors), "single" (one author), "national" (several authors, at most
+# one country known); NA for a document without any author in fewer than two countries.
+collaboration_kinds <- function(corpus) {
+  per_doc <- authors_per_document(corpus)
+  aff <- corpus$affiliations
+  aff <- aff[nonblank(aff$country)]
+  cn <- aff[, list(n = data.table::uniqueN(country)), by = "eid"]
+  countries <- stats::setNames(cn$n, cn$eid)
+  eids <- as.character(corpus$documents$eid)
+  nc <- unname(countries[eids])
+  nc[is.na(nc)] <- 0L
+  na <- unname(per_doc[eids])
+  na[is.na(na)] <- 0L
+  out <- ifelse(nc >= 2, "international",
+                ifelse(na == 1, "single", ifelse(na >= 2, "national", NA_character_)))
+  stats::setNames(out, eids)
 }

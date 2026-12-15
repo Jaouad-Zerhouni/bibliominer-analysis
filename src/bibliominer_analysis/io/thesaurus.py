@@ -58,8 +58,9 @@ def fold(text: Any) -> str:
 
 def loose_key(text: Any) -> str:
     """The keyword up to case, accents, spaces, hyphens and punctuation:
-    "Phase-change material" and "phase change material" share it."""
-    return "".join(c for c in fold(text) if c.isalnum())
+    "Phase-change material" and "phase change material" share it. "+" and "#"
+    stay: "C++" and "C#" are not "C"."""
+    return "".join(c for c in fold(text) if c.isalnum() or c in "+#")
 
 
 _LAST_WORD = re.compile(r"^(.*?)([^\W\d_]+)$")

@@ -19,6 +19,8 @@ from ..io import reader as R
 from ..metrics import access as acc
 from ..metrics import aging as ag
 from ..metrics import cities as cit
+from ..metrics import funding as fund
+from ..metrics import nmf_topics as nmf
 from ..metrics import concentration as conc
 from ..metrics import clustering as clus
 from ..metrics import countries as ctry
@@ -27,6 +29,7 @@ from ..metrics import factorial as fac
 from ..metrics import impact as imp
 from ..metrics import laws as lw
 from ..metrics import local as loc
+from ..metrics import citation_structure as cstr
 from ..metrics import quality as qual
 from ..metrics import scimago as scim
 from ..metrics import selfcitation as selfc
@@ -47,6 +50,16 @@ from ..networks import build as nets
 from .. import views as vw
 
 PathLike = Union[str, Path]
+
+
+def _values(value: Any) -> list:
+    """A filter's values as a list: one value given alone (``"Germany"``,
+    ``2020``) is a list of one."""
+    if value is None:
+        return []
+    if isinstance(value, (str, bytes, int, float)):
+        return [value]
+    return list(value)
 
 
 class Corpus:
@@ -89,7 +102,7 @@ class Corpus:
         # and keyword, English titles and author keywords only. `_prepared` skips it for tables
         # taken from a prepared corpus (a filter, a keyword removed).
         if not _prepared:
-            tables = R.unify_spellings(L.english_only(tables))
+            tables = R.unify_spellings(L.english_only(R.drop_duplicate_documents(tables)))
         for name in R.TABLE_NAMES:
             setattr(self, name, tables[name])
         self.source_path = str(source_path) if source_path else None
@@ -200,12 +213,19 @@ class Corpus:
                quartiles: Optional[Union[str, Iterable[str]]] = None,
                scimago: Optional[Any] = None,
                exclude: Optional[Dict[str, Any]] = None,
-               cities: Optional[Iterable[str]] = None) -> "Corpus":
+               cities: Optional[Iterable[str]] = None,
+               funded: Optional[bool] = None,
+               collaboration: Optional[Union[str, Iterable[str]]] = None) -> "Corpus":
         """Returns a new restricted corpus; the original is not modified. The
         interface's filter bar calls it, and every indicator is then recomputed on
         the new corpus.
 
-        `years` accepts a range (min, max) or a list of years.
+        `years`: a range as a tuple, ``(2015, 2020)`` for 2015 to 2020, an end
+        left open with ``None`` (``(2020, None)``: 2020 onwards); a list, or one
+        year, keeps those years only (``[2015, 2020]``: 2015 and 2020).
+
+        A single value may be given as text instead of a list, for every filter
+        (``countries="Germany"``).
 
         `keywords`: the documents carrying one of these author keywords (case,
         accents, punctuation and plural do not matter; ``"therm*"`` for every
@@ -239,6 +259,13 @@ class Corpus:
 
         `cities`: the documents with an affiliation in one of these cities
         (the city of the cleaned affiliation).
+
+        `funded`: True for the documents with Funding Details or Funding Texts
+        filled, False for those without; a file without these columns keeps no
+        document either way. `collaboration`: one or more of "single" (one
+        author), "national" (several authors, at most one country) and
+        "international" (two countries or more), see
+        `metrics.collaboration.collaboration_kinds`.
 
         `exclude`: the documents to leave out, with the same names and rules as
         above (``{"countries": ["China"], "keywords": ["review"]}``): a document
@@ -293,26 +320,48 @@ class Corpus:
         if text:
             from ..metrics.topics import documents_with_text
             docs = docs[docs["eid"].isin(documents_with_text(self, text, text_fields))]
-        if years:
+        if years is not None:
             yr = pd.to_numeric(docs["year"], errors="coerce")
-            if len(years) == 2 and years[0] is not None and years[1] is not None \
-                    and int(years[1]) - int(years[0]) != 1:
-                docs = docs[yr.between(int(years[0]), int(years[1]))]
-            else:
-                docs = docs[yr.isin([int(y) for y in years])]
+            if isinstance(years, tuple):
+                if len(years) != 2:
+                    raise ValueError("years: a range is a tuple (first, last), "
+                                     "a list the years to keep")
+                first, last = years
+                inside = yr.notna()
+                if first is not None:
+                    inside &= yr >= int(first)
+                if last is not None:
+                    inside &= yr <= int(last)
+                docs = docs[inside]
+            elif _values(years):
+                docs = docs[yr.isin([int(y) for y in _values(years)])]
         if doc_types:
-            docs = docs[docs["doc_type"].isin(list(doc_types))]
+            docs = docs[docs["doc_type"].isin(_values(doc_types))]
         if sources:
-            docs = docs[docs["source"].isin(list(sources))]
+            docs = docs[docs["source"].isin(_values(sources))]
         if countries:
             keep = set(self.affiliations.loc[
-                self.affiliations["country"].isin(list(countries)), "eid"])
+                self.affiliations["country"].isin(_values(countries)), "eid"])
             docs = docs[docs["eid"].isin(keep)]
 
         if cities:
             keep = set(self.affiliations.loc[
-                self.affiliations["city"].isin(list(cities)), "eid"])
+                self.affiliations["city"].isin(_values(cities)), "eid"])
             docs = docs[docs["eid"].isin(keep)]
+        if funded is not None:
+            flag = docs["funded"] if "funded" in docs.columns else pd.Series(
+                None, index=docs.index, dtype=object)
+            docs = docs[flag.map(lambda v: v is not None and not pd.isna(v)
+                                 and bool(v) == bool(funded))]
+        if collaboration:
+            from ..metrics.collaboration import COLLABORATION_KINDS, collaboration_kinds
+            wanted = set(_values(collaboration))
+            unknown = wanted - set(COLLABORATION_KINDS)
+            if unknown:
+                raise ValueError(f"collaboration: {sorted(unknown)} is not one of "
+                                 f"{list(COLLABORATION_KINDS)}")
+            kinds = collaboration_kinds(self)
+            docs = docs[docs["eid"].map(kinds).isin(wanted)]
 
         eids = set(docs["eid"])
         tables = {"documents": docs.reset_index(drop=True)}
@@ -506,6 +555,13 @@ class Corpus:
         themes...), with the share of the row value's documents."""
         return cmp.cross_table(self, rows, columns, n_rows, n_columns)
 
+    def specialization(self, rows: str = "countries", columns: str = "keywords",
+                       n_rows: int = 10, n_columns: int = 10) -> pd.DataFrame:
+        """Activity index and relative specialisation index (RSI) of each
+        country or institution in each theme: AI = 1 (RSI = 0) is the
+        corpus's own weight."""
+        return cmp.specialization(self, rows, columns, n_rows, n_columns)
+
     def collaboration_matrix(self, unit: str = "countries", n: int = 15) -> pd.DataFrame:
         """Documents co-signed by two countries or institutions, grouped by community."""
         return cmp.collaboration_matrix(self, unit, n)
@@ -568,6 +624,14 @@ class Corpus:
                             level: str = "parent") -> pd.DataFrame:
         """h and g indices per organisation. `level`: "parent"/"subparent"."""
         return imp.institutions_impact(self, n, level)
+
+    def top_cited_share(self, unit: str = "countries", share: float = 0.10,
+                        n: Optional[int] = 20, min_documents: int = 5) -> pd.DataFrame:
+        """Share of each actor's documents among the 10 % (``share``) most
+        cited of their year and type, ties at the threshold shared; and that
+        share over the corpus's own. `unit`: "authors", "institutions",
+        "countries" or "sources"."""
+        return imp.top_cited_share(self, unit, share, n, min_documents)
 
     # Bibliometric laws
     # Each returns the observed distribution and the theoretical fit.
@@ -694,6 +758,14 @@ class Corpus:
         return prof.theme_leaders(self, unit, per_theme, top_n, min_weight, kind, exclude,
                                   resolution, algorithm)
 
+    def theme_timeline(self, top_n: int = 100, min_weight: int = 2, kind: str = "author",
+                       exclude: Optional[Iterable[str]] = None, resolution: float = 1.0,
+                       algorithm: str = "louvain") -> pd.DataFrame:
+        """Each theme of the thematic map, year by year: its documents, its
+        share of the year, and its mean year."""
+        return prof.theme_timeline(self, top_n, min_weight, kind, exclude, resolution,
+                                   algorithm)
+
     def keyword_profile(self, unit: str = "sources", n: Optional[int] = 15,
                         per_unit: Optional[int] = 5, kind: str = "author",
                         exclude: Optional[Iterable[str]] = None) -> pd.DataFrame:
@@ -733,6 +805,19 @@ class Corpus:
         ``last_year`` when it is given."""
         return gr.trend_forecast(self, horizon, model, in_press, last_year)
 
+    def trend_test(self, in_press: bool = False,
+                   last_year: Optional[int] = None) -> Dict[str, Any]:
+        """Mann-Kendall test of a monotonic trend in the yearly production,
+        and Sen's slope, over the complete years."""
+        return gr.trend_test(self, in_press, last_year)
+
+    def growth_models(self, in_press: bool = False,
+                      last_year: Optional[int] = None) -> Dict[str, Any]:
+        """Linear, exponential, logistic and Gompertz laws fitted to the
+        cumulative production, compared by R² and AIC; ceiling and inflection
+        year of the two saturating laws."""
+        return gr.growth_models(self, in_press, last_year)
+
     def cochran_sample_size(self, confidence: float = 0.95,
                             margin: float = 0.05,
                             proportion: float = 0.5) -> Dict[str, Any]:
@@ -744,6 +829,30 @@ class Corpus:
     def collaboration_indicators(self) -> Dict[str, Any]:
         """Degree of collaboration, CI, CC, MCC, AAPP."""
         return collab.collaboration_indicators(self)
+
+    def collaboration_over_time(self) -> pd.DataFrame:
+        """Per publication year: authors per document, degree of collaboration,
+        collaboration coefficient, international documents and share."""
+        return collab.collaboration_over_time(self)
+
+    def funders(self, n: Optional[int] = 20) -> pd.DataFrame:
+        """Funders named in Funding Details, by documents: share of the corpus,
+        citations, citations per document, first and last year."""
+        return fund.funders(self, n)
+
+    def topic_model(self, k: int = 6, field: str = "both", n_terms: int = 10,
+                    min_documents: int = 3, max_share: float = 50.0,
+                    max_terms: int = 2000, iterations: int = 300,
+                    extra_stopwords: Optional[Iterable[str]] = None) -> Dict[str, Any]:
+        """Topics by non-negative matrix factorisation of titles and abstracts,
+        deterministic: topics, their terms, their main documents, by year."""
+        return nmf.topic_model(self, k, field, n_terms, min_documents, max_share,
+                               max_terms, iterations, extra_stopwords)
+
+    def funding_summary(self) -> Dict[str, Any]:
+        """Funded documents and their share, distinct funders, citations per
+        funded and unfunded document, funded share by year."""
+        return fund.funding_summary(self)
 
     def affiliation_profile(self) -> Dict[str, Any]:
         """How many articles with a single affiliation, with two, with more; how
@@ -962,6 +1071,21 @@ class Corpus:
     def most_local_cited_sources(self, n: Optional[int] = 20) -> pd.DataFrame:
         """Journals most cited from within the corpus."""
         return loc.most_local_cited_sources(self, n)
+
+    def sleeping_beauties(self, n: Optional[int] = 20,
+                          min_citations: int = 5) -> pd.DataFrame:
+        """Documents recognised late within the corpus, by beauty coefficient,
+        with their awakening and peak years (local citations)."""
+        return cstr.sleeping_beauties(self, n, min_citations)
+
+    def disruption(self, n: Optional[int] = 20, min_citations: int = 3) -> pd.DataFrame:
+        """Disruption index (CD) of the documents, on the local citations:
+        1 when the field cites them in place of their sources."""
+        return cstr.disruption(self, n, min_citations)
+
+    def main_path(self) -> Dict[str, Any]:
+        """The main path of the local citation network, by search path count."""
+        return cstr.main_path(self)
 
     def historiograph(self, n: int = 25) -> Dict[str, Any]:
         """Garfield's historiograph: the lineage of the key works."""
@@ -1253,7 +1377,7 @@ class Corpus:
 
     def figure(self, name: str, fmt: Optional[str] = None, path: Optional[Any] = None,
                dpi: int = 300, style: Optional[Dict[str, Any]] = None,
-               **options: Any) -> bytes:
+               width: Any = None, **options: Any) -> bytes:
         """A figure of the interface, as an image (PNG, SVG, PDF or JPG).
 
         ``name``: the one from `figure_catalog()` (``top-authors``,
@@ -1270,7 +1394,11 @@ class Corpus:
             >>> corpus.figure("documents-per-year", path="production.png",
             ...               style={"kind": "pie", "show_title": True,
             ...                      "subtitle": "Years 2010-2013"})
+
+        ``width``: "single" (90 mm), "double" (190 mm) or millimetres, the
+        journal's column. The figure is drawn at that width, its height in
+        proportion; the fonts keep their size in points.
         """
         from ..figures.catalog import figure_bytes
         return figure_bytes(self, name, fmt=fmt, path=path, dpi=dpi, style=style,
-                            **options)
+                            width=width, **options)

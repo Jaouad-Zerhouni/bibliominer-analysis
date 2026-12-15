@@ -6,6 +6,7 @@
 \alias{cai}
 \alias{price_law}
 \alias{authorship_groups}
+\alias{collaboration_over_time}
 \title{Collaboration indicators}
 \usage{
 collaboration_indicators(corpus)
@@ -17,6 +18,8 @@ cai(corpus, block_years = 5)
 price_law(corpus)
 
 authorship_groups(corpus)
+
+collaboration_over_time(corpus)
 }
 \arguments{
 \item{corpus}{A \code{bibliominer_corpus}.}
@@ -33,6 +36,11 @@ productivity. \code{authorship_pattern()}: documents by number of authors.
 \code{cai()}: co-authorship index per period (100 = the corpus average).
 \code{authorship_groups()}: 1, 2, 3 and 4+ authors, always the four rows.
 \code{price_law()}: does the square root of the authors produce half?
+\code{collaboration_over_time()}: per publication year, the documents, the
+single-authored ones, the authors per document, the degree of
+collaboration, the collaboration coefficient, and the documents signed from
+two countries or more with their share of the documents with a known
+country; every year between the first and the last.
 }
 \examples{
 corpus <- example_corpus()

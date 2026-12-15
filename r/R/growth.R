@@ -236,7 +236,6 @@ growth_summary <- function(corpus, in_press = FALSE, last_year = NULL) {
   }
   rates <- a$agr[!is.na(a$agr)]
   rgr <- r$rgr[!is.na(r$rgr)]
-  dt <- r$doubling_time[!is.na(r$doubling_time)]
   count_of <- function(y) {
     v <- per_year[as.character(y)]
     if (is.na(v)) 0L else as.integer(v)
@@ -253,6 +252,182 @@ growth_summary <- function(corpus, in_press = FALSE, last_year = NULL) {
     partial_share = PARTIAL_SHARE,
     last_complete_year = if (nrow(a)) max(a$year) else NULL,
     rgr_mean = if (length(rgr)) py_round(mean(rgr), 4) else NULL,
-    doubling_time_mean = if (length(dt)) py_round(mean(dt), 2) else NULL
+    # ln 2 over the mean RGR: a mean of the yearly doubling times would leave out
+    # the years without growth, whose doubling time is undefined.
+    doubling_time_mean = if (length(rgr) && mean(rgr) > 0) py_round(log(2) / mean(rgr), 2) else NULL
   )
+}
+
+#' Trend test and laws of growth
+#'
+#' `trend_test()`: Mann-Kendall test of a monotonic trend in the yearly
+#' production (variance corrected for ties, two-sided p-value) and Sen's slope,
+#' the median of the slopes between every pair of years. The test assumes
+#' independent years; a yearly production is usually autocorrelated, which
+#' makes the p-value optimistic. Under five complete years no result is given.
+#'
+#' `growth_models()`: linear, exponential, logistic and Gompertz laws fitted
+#' by least squares to the cumulative number of documents, compared by R² and
+#' AIC (`n ln(SSE/n) + 2k`); the lowest AIC is the law to retain. For the two
+#' saturating laws, `ceiling` is K, `inflection_year` the year of fastest
+#' growth and `inflection_observed` whether it falls inside the years fitted
+#' (when it does not, the ceiling is an extrapolation).
+#'
+#' Both work on the complete years (articles in press and unfinished last
+#' years left out, as for [cagr()]).
+#'
+#' @inheritParams cagr
+#' @return A named list.
+#' @examples
+#' corpus <- example_corpus()
+#' trend_test(corpus)$result$trend
+#' growth_models(corpus)$models
+#' @export
+trend_test <- function(corpus, in_press = FALSE, last_year = NULL) {
+  check_corpus(corpus)
+  per_year <- complete_years(corpus, in_press, last_year)
+  n <- length(per_year)
+  if (n < 5) return(list(result = NULL, message = "At least five complete years are needed."))
+  x <- as.numeric(per_year)
+  years <- as.numeric(names(per_year))
+  t <- years - years[1]
+  pairs <- utils::combn(n, 2)
+  i <- pairs[1, ]
+  j <- pairs[2, ]
+  s <- sum(sign(x[j] - x[i]))
+  slope <- stats::median((x[j] - x[i]) / (t[j] - t[i]))
+  ties <- as.numeric(table(x))
+  ties <- ties[ties > 1]
+  var <- (n * (n - 1) * (2 * n + 5) - sum(ties * (ties - 1) * (2 * ties + 5))) / 18
+  z <- if (var > 0) (s - sign(s)) / sqrt(var) else 0
+  p <- 2 * stats::pnorm(-abs(z))
+  trend <- if (p < TREND_ALPHA) (if (s > 0) "increasing" else "decreasing") else "no trend"
+  list(result = list(
+    first_year = as.integer(years[1]), last_year = as.integer(years[n]), years = n,
+    s = as.integer(s), variance = py_round(var, 4), z = py_round(z, 4),
+    p_value = py_round(p, 6), tau = py_round(s / (n * (n - 1) / 2), 4),
+    trend = trend, alpha = TREND_ALPHA, sen_slope = py_round(slope, 4),
+    sen_intercept = py_round(stats::median(x - slope * t), 4)),
+    message = NULL)
+}
+
+TREND_ALPHA <- 0.05
+
+logistic_curve <- function(x) 1 / (1 + exp(-x))
+gompertz_curve <- function(x) exp(-exp(-x))
+
+# Least-squares ceiling K of K g(r (t - t0)) for given r and t0, and the
+# residual sum of squares.
+curve_profile <- function(t, c, g, r, t0) {
+  v <- g(r * (t - t0))
+  den <- sum(v * v)
+  if (!is.finite(den) || den <= 0) return(c(sse = Inf, k = 0))
+  k <- sum(v * c) / den
+  sse <- sum((c - k * v)^2)
+  c(sse = if (is.finite(sse)) sse else Inf, k = k)
+}
+
+# K in closed form, r and t0 by a grid then a pattern search halving its
+# steps; the same steps as the Python package, so the same values.
+fit_curve <- function(t, c, g, free_t0 = TRUE) {
+  span <- if (t[length(t)] > 0) t[length(t)] else 1
+  log_rs <- seq(log(0.005), log(5), length.out = 41)
+  t0s <- if (free_t0) seq(-span, 3 * span, length.out = 41) else 0
+  best <- c(Inf, 0, 0)
+  for (lr in log_rs) for (t0 in t0s) {
+    sse <- curve_profile(t, c, g, exp(lr), t0)[["sse"]]
+    if (sse < best[1]) best <- c(sse, lr, t0)
+  }
+  step_lr <- log_rs[2] - log_rs[1]
+  step_t0 <- if (free_t0) t0s[2] - t0s[1] else 0
+  shifts <- -2:2
+  for (iter in seq_len(400)) {
+    moved <- FALSE
+    current <- best
+    for (i in shifts) for (j in (if (free_t0) shifts else 0)) {
+      if (i == 0 && j == 0) next
+      lr <- current[2] + i * step_lr
+      t0 <- current[3] + j * step_t0
+      sse <- curve_profile(t, c, g, exp(lr), t0)[["sse"]]
+      if (sse < best[1]) {
+        best <- c(sse, lr, t0)
+        moved <- TRUE
+      }
+    }
+    if (!moved) {
+      step_lr <- step_lr / 2
+      step_t0 <- step_t0 / 2
+      if (step_lr < 1e-10 && step_t0 < 1e-8 * span) break
+    }
+  }
+  p <- curve_profile(t, c, g, exp(best[2]), best[3])
+  list(k = p[["k"]], r = exp(best[2]), t0 = best[3], sse = p[["sse"]])
+}
+
+#' @rdname trend_test
+#' @export
+growth_models <- function(corpus, in_press = FALSE, last_year = NULL) {
+  check_corpus(corpus)
+  per_year <- complete_years(corpus, in_press, last_year)
+  models <- c(linear = 2L, exponential = 2L, logistic = 3L, gompertz = 3L)
+  if (length(per_year) < 5) {
+    return(list(models = data.frame(model = character(), parameters = integer(),
+                                    r2 = numeric(), aic = numeric(), delta_aic = numeric(),
+                                    rate = numeric(), ceiling = numeric(),
+                                    inflection_year = numeric(),
+                                    inflection_observed = logical(),
+                                    peak_rate = numeric(), best = logical()),
+                table = data.frame(), best = NULL,
+                message = "At least five complete years are needed."))
+  }
+  years <- as.numeric(names(per_year))
+  c <- cumsum(as.numeric(per_year))
+  t <- years - years[1]
+  n <- length(c)
+  span <- t[n]
+  ss_tot <- sum((c - mean(c))^2)
+  fitted <- list()
+  rows <- lapply(names(models), function(name) {
+    ceiling <- inflection <- peak <- NA_real_
+    observed <- NA
+    if (name == "linear") {
+      f <- fit_line(t, c)
+      fit <- f[["intercept"]] + f[["slope"]] * t
+      rate <- f[["slope"]]
+    } else if (name == "exponential") {
+      p <- fit_curve(t, c, exp, free_t0 = FALSE)
+      fit <- p$k * exp(p$r * t)
+      rate <- p$r
+    } else {
+      g <- if (name == "logistic") logistic_curve else gompertz_curve
+      p <- fit_curve(t, c, g)
+      fit <- p$k * g(p$r * (t - p$t0))
+      rate <- p$r
+      ceiling <- p$k
+      inflection <- years[1] + p$t0
+      observed <- p$t0 >= 0 && p$t0 <= span
+      peak <- p$k * p$r / (if (name == "logistic") 4 else exp(1))
+    }
+    fitted[[name]] <<- fit
+    sse <- sum((c - fit)^2)
+    data.frame(model = name, parameters = models[[name]],
+               r2 = if (ss_tot > 0) py_round(1 - sse / ss_tot, 6) else NA_real_,
+               aic = n * log(max(sse, 1e-12) / n) + 2 * models[[name]],
+               rate = py_round(rate, 6), ceiling = py_round(ceiling, 2),
+               inflection_year = py_round(inflection, 2),
+               inflection_observed = observed, peak_rate = py_round(peak, 2),
+               stringsAsFactors = FALSE)
+  })
+  out <- do.call(rbind, rows)
+  best_aic <- min(out$aic)
+  best <- out$model[which(out$aic == best_aic)[1]]
+  out$delta_aic <- py_round(out$aic - best_aic, 4)
+  out$aic <- py_round(out$aic, 4)
+  out$best <- out$model == best
+  out <- out[c("model", "parameters", "r2", "aic", "delta_aic", "rate", "ceiling",
+               "inflection_year", "inflection_observed", "peak_rate", "best")]
+  table <- data.frame(year = as.integer(years), documents = as.integer(per_year),
+                      cumulative = as.integer(c))
+  for (name in names(models)) table[[name]] <- py_round(fitted[[name]], 2)
+  list(models = out, table = table, best = best, message = NULL)
 }

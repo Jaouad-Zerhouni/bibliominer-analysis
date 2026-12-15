@@ -110,7 +110,7 @@ def _reference_items(corpus) -> Tuple[Dict[str, Set[str]], Dict[str, str]]:
     year = pd.to_numeric(r["ref_year"], errors="coerce")
     title = r["ref_title"].fillna("").map(str)
     text = (first + " (" + year.map(lambda y: "%d" % y if pd.notna(y) else "?") + ") · "
-            + title.str.slice(0, 70))
+            + title.map(lambda s: s if len(s) <= 90 else s[:89].rstrip() + "…"))
     from ..io.reader import most_used_by
     labels = most_used_by(r["key"], text).to_dict()
     per_doc = r.groupby("eid")["key"].apply(set).to_dict()

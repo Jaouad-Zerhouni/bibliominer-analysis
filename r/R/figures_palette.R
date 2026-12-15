@@ -12,6 +12,9 @@ CHROME <- list(
            muted = "#898781", grid = "#2c2c2a", axis = "#383835"))
 # Sequential ramp, one hue, light to dark (the interface's SEQUENTIAL_BLUE).
 SEQUENTIAL_BLUE <- c("#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b")
+# Diverging ramp, for a value with a sign: orange below zero, a neutral grey at
+# zero, blue above.
+DIVERGING <- c("#8f3a14", "#d95926", "#f2a37c", "#f4f3ef", "#9ec5f4", "#3987e5", "#184f95")
 INK <- "#1f2328"
 NEUTRAL <- "#9aa0a6"
 
@@ -35,6 +38,32 @@ short_text <- function(text, limit = 24) {
 
 # An axis label wrapped at word boundaries on `lines` lines of at most `width`
 # characters, then shortened with an ellipsis.
+# A text fitted in a box of width_in x height_in inches: the largest font size,
+# down to `smallest`, at which every word fits whole on the lines the box holds;
+# at the smallest size, shortened with an ellipsis. list(text, size).
+box_label <- function(text, width_in, height_in, largest = 13, smallest = 6) {
+  s <- py_strip(printable(text))
+  # Whole words first; then a compound may break after its hyphens.
+  for (candidate in c(s, gsub("-", "- ", s, fixed = TRUE))) {
+    words <- py_split_ws(candidate)
+    size <- largest
+    while (size >= smallest) {
+      per_line <- as.integer(width_in * 72 / (size * 0.68))
+      rows <- as.integer(height_in * 72 / (size * 1.3))
+      if (per_line >= 3 && rows >= 1 && length(words) && max(nchar(words)) <= per_line) {
+        wrapped <- unname(tick_label(candidate, per_line, rows))
+        if (gsub("\\s", "", wrapped) == paste(words, collapse = "")) {
+          return(list(text = gsub("- ", "-", wrapped, fixed = TRUE), size = size))
+        }
+      }
+      size <- size - 1
+    }
+  }
+  per_line <- max(3L, as.integer(width_in * 72 / (smallest * 0.68)))
+  rows <- max(1L, as.integer(height_in * 72 / (smallest * 1.3)))
+  list(text = unname(tick_label(s, per_line, rows)), size = smallest)
+}
+
 tick_label <- function(text, width = 34, lines = 2) {
   vapply(printable(text), function(t) {
     words <- py_split_ws(t)
@@ -56,7 +85,9 @@ tick_label <- function(text, width = 34, lines = 2) {
     }
     if (!left) {
       out <- c(out, current)
-      return(paste(substr(out, 1, width), collapse = "\n"))
+      long <- nchar(out) > width
+      out[long] <- paste0(sub("\\s+$", "", substr(out[long], 1, width - 1)), "\u2026")
+      return(paste(out, collapse = "\n"))
     }
     last <- out[length(out)]
     out[length(out)] <- if (nchar(last) >= width) {

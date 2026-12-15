@@ -309,7 +309,9 @@ def growth_summary(corpus, in_press: bool = False,
     mean_agr = float(rates.mean()) if not rates.empty else float("nan")
     median_agr = float(rates.median()) if not rates.empty else float("nan")
     mean_rgr = float(r["rgr"].dropna().mean()) if not r.empty else float("nan")
-    mean_dt = float(r["doubling_time"].dropna().mean()) if not r.empty else float("nan")
+    # ln 2 over the mean RGR: a mean of the yearly doubling times would leave out
+    # the years without growth, whose doubling time is undefined.
+    mean_dt = math.log(2) / mean_rgr if mean_rgr > 0 else float("nan")
     return {
         "cagr": cagr(corpus, in_press, last_year),
         "agr_median": round(median_agr, 2) if not math.isnan(median_agr) else None,
@@ -325,3 +327,215 @@ def growth_summary(corpus, in_press: bool = False,
         "rgr_mean": round(mean_rgr, 4) if not math.isnan(mean_rgr) else None,
         "doubling_time_mean": round(mean_dt, 2) if not math.isnan(mean_dt) else None,
     }
+
+
+# Trend test
+
+#: Significance level of the Mann-Kendall test.
+TREND_ALPHA = 0.05
+
+
+def trend_test(corpus, in_press: bool = False,
+               last_year: Optional[int] = None) -> Dict[str, Any]:
+    """Mann-Kendall test of a monotonic trend in the yearly production, and
+    Sen's slope, over the complete years (`complete_years`).
+
+    - ``S = Σ_{i<j} sign(N_j - N_i)``; its variance is corrected for ties;
+      ``Z = (S - sign(S)) / √Var(S)``; two-sided p-value from the normal law.
+    - ``tau``: Kendall's tau, ``S / (n(n-1)/2)``.
+    - Sen's slope: the median of the slopes between every pair of years,
+      in documents per year; it ignores outlying years, the least-squares
+      slope does not. ``sen_intercept``: the median of ``N - slope·t``, t
+      counted from the first year.
+
+    The test assumes independent years; a yearly production is usually
+    autocorrelated, which makes the p-value optimistic.
+    Under five years the test can never reach 0.05: no result is given.
+    """
+    per_year = complete_years(corpus, in_press, last_year)
+    n = len(per_year)
+    if n < 5:
+        return {"result": None, "message": "At least five complete years are needed."}
+    x = per_year.to_numpy(dtype=float)
+    t = per_year.index.to_numpy(dtype=float) - float(per_year.index[0])
+    s = 0
+    slopes = []
+    for i in range(n - 1):
+        for j in range(i + 1, n):
+            s += int(np.sign(x[j] - x[i]))
+            slopes.append((x[j] - x[i]) / (t[j] - t[i]))
+    ties = pd.Series(x).value_counts()
+    ties = ties[ties > 1].to_numpy(dtype=float)
+    var = (n * (n - 1) * (2 * n + 5) - float(np.sum(ties * (ties - 1) * (2 * ties + 5)))) / 18.0
+    z = (s - np.sign(s)) / math.sqrt(var) if var > 0 else 0.0
+    p = math.erfc(abs(z) / math.sqrt(2.0))
+    slope = float(np.median(slopes))
+    intercept = float(np.median(x - slope * t))
+    trend = "no trend"
+    if p < TREND_ALPHA:
+        trend = "increasing" if s > 0 else "decreasing"
+    return {"result": {
+        "first_year": int(per_year.index[0]),
+        "last_year": int(per_year.index[-1]),
+        "years": int(n),
+        "s": int(s),
+        "variance": round(var, 4),
+        "z": round(float(z), 4),
+        "p_value": round(p, 6),
+        "tau": round(s / (n * (n - 1) / 2.0), 4),
+        "trend": trend,
+        "alpha": TREND_ALPHA,
+        "sen_slope": round(slope, 4),
+        "sen_intercept": round(intercept, 4),
+    }, "message": None}
+
+
+# Growth models
+
+def _logistic(x):
+    return 1.0 / (1.0 + np.exp(-x))
+
+
+def _gompertz(x):
+    return np.exp(-np.exp(-x))
+
+
+def _profile(t, c, g, r, t0):
+    """Least-squares ceiling K of ``K·g(r(t - t0))`` for given r and t0, and
+    the residual sum of squares."""
+    with np.errstate(over="ignore", invalid="ignore"):
+        v = g(r * (t - t0))
+    den = float(np.sum(v * v))
+    if not np.isfinite(den) or den <= 0:
+        return math.inf, 0.0
+    k = float(np.sum(v * c)) / den
+    res = c - k * v
+    sse = float(np.sum(res * res))
+    return (sse if np.isfinite(sse) else math.inf), k
+
+
+def _fit_curve(t, c, g, free_t0: bool = True):
+    """Fits ``K·g(r(t - t0))`` by least squares: K in closed form, r and t0
+    by a grid, then a pattern search that halves its steps. Deterministic, so
+    the R package finds the same values."""
+    span = float(t[-1]) if float(t[-1]) > 0 else 1.0
+    log_rs = np.linspace(math.log(0.005), math.log(5.0), 41)
+    t0s = np.linspace(-span, 3.0 * span, 41) if free_t0 else np.array([0.0])
+    best = (math.inf, 0.0, 0.0)
+    for lr in log_rs:
+        for t0 in t0s:
+            sse, _ = _profile(t, c, g, math.exp(lr), t0)
+            if sse < best[0]:
+                best = (sse, float(lr), float(t0))
+    step_lr = float(log_rs[1] - log_rs[0])
+    step_t0 = float(t0s[1] - t0s[0]) if free_t0 else 0.0
+    shifts = (-2, -1, 0, 1, 2)
+    for _ in range(400):
+        moved = False
+        current = best
+        for i in shifts:
+            for j in (shifts if free_t0 else (0,)):
+                if i == 0 and j == 0:
+                    continue
+                lr = current[1] + i * step_lr
+                t0 = current[2] + j * step_t0
+                sse, _ = _profile(t, c, g, math.exp(lr), t0)
+                if sse < best[0]:
+                    best = (sse, lr, t0)
+                    moved = True
+        if not moved:
+            step_lr /= 2.0
+            step_t0 /= 2.0
+            if step_lr < 1e-10 and step_t0 < 1e-8 * span:
+                break
+    sse, k = _profile(t, c, g, math.exp(best[1]), best[2])
+    return {"k": k, "r": math.exp(best[1]), "t0": best[2], "sse": sse}
+
+
+#: The models compared by `growth_models`, with their number of parameters.
+GROWTH_MODELS = (("linear", 2), ("exponential", 2), ("logistic", 3), ("gompertz", 3))
+
+
+def growth_models(corpus, in_press: bool = False,
+                  last_year: Optional[int] = None) -> Dict[str, Any]:
+    """Four laws of growth fitted to the cumulative number of documents, over
+    the complete years, and compared.
+
+    - linear: ``C = a + b·t``;
+    - exponential: ``C = a·e^{rt}`` (Price);
+    - logistic: ``C = K / (1 + e^{-r(t - t₀)})``, the field saturating;
+    - Gompertz: ``C = K·exp(-e^{-r(t - t₀)})``, saturating with an earlier,
+      slower tail.
+
+    Each is fitted by least squares on the counts themselves. R² says how
+    much of the variance is followed (always high on a cumulative series);
+    AIC, ``n·ln(SSE/n) + 2k`` with k parameters, charges the two saturating
+    laws their third parameter: the lowest AIC is the law to retain.
+
+    ``models``: one row per law: ``r2``, ``aic``, ``delta_aic`` (to the best),
+    ``rate`` (b for linear, documents per year; r otherwise), ``ceiling`` (K),
+    ``inflection_year`` (t₀, the year of fastest growth), ``inflection_observed``
+    (inside the years fitted: when it is not, the ceiling is an extrapolation),
+    ``peak_rate`` (documents per year at the inflection: Kr/4, Kr/e).
+    ``table``: per year, the documents, the cumulative count and each law's
+    fitted value.
+    """
+    per_year = complete_years(corpus, in_press, last_year)
+    cols = ["model", "parameters", "r2", "aic", "delta_aic", "rate", "ceiling",
+            "inflection_year", "inflection_observed", "peak_rate", "best"]
+    if len(per_year) < 5:
+        return {"models": pd.DataFrame(columns=cols), "table": pd.DataFrame(),
+                "best": None, "message": "At least five complete years are needed."}
+    years = per_year.index.to_numpy(dtype=float)
+    c = per_year.cumsum().to_numpy(dtype=float)
+    t = years - years[0]
+    n = len(c)
+    span = float(t[-1])
+    ss_tot = float(np.sum((c - c.mean()) ** 2))
+    fitted = {}
+    rows = []
+    for name, k_params in GROWTH_MODELS:
+        rate = ceiling = inflection = peak = None
+        observed = None
+        if name == "linear":
+            b, a = np.polyfit(t, c, 1)
+            f = a + b * t
+            rate = float(b)
+        elif name == "exponential":
+            fit = _fit_curve(t, c, np.exp, free_t0=False)
+            f = fit["k"] * np.exp(fit["r"] * t)
+            rate = fit["r"]
+        else:
+            g = _logistic if name == "logistic" else _gompertz
+            fit = _fit_curve(t, c, g)
+            with np.errstate(over="ignore"):
+                f = fit["k"] * g(fit["r"] * (t - fit["t0"]))
+            rate, ceiling = fit["r"], fit["k"]
+            inflection = float(years[0] + fit["t0"])
+            observed = bool(0.0 <= fit["t0"] <= span)
+            peak = fit["k"] * fit["r"] / (4.0 if name == "logistic" else math.e)
+        sse = float(np.sum((c - f) ** 2))
+        fitted[name] = f
+        rows.append({
+            "model": name, "parameters": k_params,
+            "r2": round(1.0 - sse / ss_tot, 6) if ss_tot > 0 else None,
+            "aic": n * math.log(max(sse, 1e-12) / n) + 2 * k_params,
+            "rate": round(rate, 6),
+            "ceiling": round(ceiling, 2) if ceiling is not None else None,
+            "inflection_year": round(inflection, 2) if inflection is not None else None,
+            "inflection_observed": observed,
+            "peak_rate": round(peak, 2) if peak is not None else None,
+        })
+    best_aic = min(r["aic"] for r in rows)
+    best = next(r["model"] for r in rows if r["aic"] == best_aic)
+    for r in rows:
+        r["delta_aic"] = round(r["aic"] - best_aic, 4)
+        r["aic"] = round(r["aic"], 4)
+        r["best"] = r["model"] == best
+    table = pd.DataFrame({"year": years.astype(int),
+                          "documents": per_year.to_numpy(dtype=int),
+                          "cumulative": c.astype(int)})
+    for name, _ in GROWTH_MODELS:
+        table[name] = np.round(fitted[name], 2)
+    return {"models": pd.DataFrame(rows, columns=cols), "table": table,
+            "best": best, "message": None}

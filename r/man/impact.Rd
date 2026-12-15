@@ -28,9 +28,17 @@ normalized_citations(corpus)
 A named list or a data frame.
 }
 \description{
-\code{impact()}: h, g, i10 and e indices of the whole corpus, mean citations.
+\code{impact()}: h, g, i10 and e indices of the whole corpus, mean citations,
+and the variants of h computed on the h core (the h most cited documents,
+ties in identifier order): A (Jin), the mean citations of the core; R, the
+square root of its citations; AR, the same with each document's citations
+divided by its age; hc (Sidiropoulos et al.), the h of the scores
+\verb{4 c / age}, which favours recent work. The age is the corpus's last year
+minus the document's year, plus one.
 \code{authors_impact()}: authors ranked by h-index, with their g, m, e and i10
-indices and their authorship ranks (an author is their Scopus identifier if
+indices, the same variants, hI (Batista et al., \code{h^2 / N_a}, N_a the
+authors of the core documents) and hm (Schreiber, h with each document
+counted for \code{1/authors} of a rank), and their authorship ranks (an author is their Scopus identifier if
 it exists, otherwise their name), the institution they sign the most
 documents with, its country, and all their institutions with their documents
 (\code{affiliations}). \code{institutions_impact()}: the same per

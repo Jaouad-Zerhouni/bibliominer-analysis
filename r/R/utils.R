@@ -40,7 +40,8 @@ fold_word <- function(x) strip_combining(stringi::stri_trans_nfkd(py_lower(x)))
 
 # Letters and digits only, after `fold_text`.
 loose_key <- function(x) {
-  stringi::stri_replace_all_regex(fold_text(x), "[^\\p{L}\\p{N}]", "")
+  # "+" and "#" stay: "C++" and "C#" are not "C".
+  stringi::stri_replace_all_regex(fold_text(x), "[^\\p{L}\\p{N}+#]", "")
 }
 
 # Upper case: at least one cased character, none lower or title case.
@@ -203,8 +204,8 @@ typed_na <- function(type, n) {
 }
 
 # The occurrences of each node, 0 when the network does not carry them.
-node_occurrences <- function(nodes) {
-  v <- if ("occurrences" %in% names(nodes)) as.numeric(nodes$occurrences) else rep(0, nrow(nodes))
+node_occurrences <- function(nodes, field = "occurrences") {
+  v <- if (field %in% names(nodes)) as.numeric(nodes[[field]]) else rep(0, nrow(nodes))
   v[is.na(v)] <- 0
   v
 }

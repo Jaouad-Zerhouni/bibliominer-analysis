@@ -5,7 +5,9 @@ colour-blind separation): change both together.
 
 from __future__ import annotations
 
-from typing import Dict, List
+import contextlib as _contextlib
+import contextvars as _contextvars
+from typing import Any, Dict, List, Optional
 
 CATEGORICAL_LIGHT: List[str] = [
     "#2a78d6",  # 1 blue
@@ -26,6 +28,12 @@ CATEGORICAL_DARK: List[str] = [
 #: Sequential ramp, one hue, light to dark (the interface's `SEQUENTIAL_BLUE`).
 SEQUENTIAL_BLUE: List[str] = [
     "#cde2fb", "#9ec5f4", "#6da7ec", "#3987e5", "#256abf", "#184f95", "#0d366b",
+]
+
+#: Diverging ramp, for a value with a sign: orange below zero, a neutral grey
+#: at zero, blue above.
+DIVERGING: List[str] = [
+    "#8f3a14", "#d95926", "#f2a37c", "#f4f3ef", "#9ec5f4", "#3987e5", "#184f95",
 ]
 
 CHROME: Dict[str, Dict[str, str]] = {
@@ -63,6 +71,65 @@ def short_text(text: object, limit: int = 24) -> str:
     return s if len(s) <= limit else s[: limit - 1].rstrip() + "…"
 
 
+#: Journal column widths, in millimetres.
+FIGURE_WIDTHS = {"single": 90.0, "double": 190.0}
+
+
+_TARGET_WIDTH_IN = _contextvars.ContextVar("target_width_in", default=None)
+
+
+def width_inches(width: Any) -> Optional[float]:
+    """"single" (90 mm), "double" (190 mm) or a width in millimetres -> inches."""
+    if width is None:
+        return None
+    mm = FIGURE_WIDTHS.get(width) if isinstance(width, str) else float(width)
+    if mm is None or mm <= 0:
+        raise ValueError("width: 'single', 'double' or a number of millimetres, not %r" % (width,))
+    return mm / 25.4
+
+
+@_contextlib.contextmanager
+def target_width(width: Any):
+    """Within the block, every figure is drawn at this width, its height in
+    proportion: the fonts keep their size in points, the plot makes room."""
+    token = _TARGET_WIDTH_IN.set(width_inches(width))
+    try:
+        yield
+    finally:
+        _TARGET_WIDTH_IN.reset(token)
+
+
+def fitted_size(width_in: float, height_in: float) -> "tuple[float, float]":
+    """The size a figure is drawn at: its own, or the target width."""
+    target = _TARGET_WIDTH_IN.get()
+    if target is None:
+        return width_in, height_in
+    return target, height_in * target / width_in
+
+
+def box_label(text: object, width_in: float, height_in: float, largest: float = 13,
+              smallest: float = 6) -> "tuple[str, float]":
+    """A text fitted in a box of ``width_in`` x ``height_in`` inches: the
+    largest font size, down to ``smallest``, at which every word fits whole on
+    the lines the box holds; at the smallest size, shortened with "…"."""
+    s = printable(text).strip()
+    # Whole words first; then a compound may break after its hyphens.
+    for candidate in (s, s.replace("-", "- ")):
+        words = candidate.split()
+        size = float(largest)
+        while size >= smallest:
+            per_line = int(width_in * 72 / (size * 0.8))
+            rows = int(height_in * 72 / (size * 1.3))
+            if per_line >= 3 and rows >= 1 and words and max(len(w) for w in words) <= per_line:
+                wrapped = tick_label(candidate, per_line, rows)
+                if "".join(wrapped.split()) == "".join(words):
+                    return wrapped.replace("- ", "-"), size
+            size -= 1
+    per_line = max(3, int(width_in * 72 / (smallest * 0.8)))
+    rows = max(1, int(height_in * 72 / (smallest * 1.3)))
+    return tick_label(s, per_line, rows), float(smallest)
+
+
 def tick_label(text: object, width: int = 34, lines: int = 2) -> str:
     """An axis label wrapped at word boundaries on ``lines`` lines of at most
     ``width`` characters, then shortened with "…", so that a long journal name
@@ -81,7 +148,8 @@ def tick_label(text: object, width: int = 34, lines: int = 2) -> str:
             break
     else:
         out.append(current)
-        return "\n".join(line[:width] for line in out)
+        return "\n".join(line if len(line) <= width else line[: width - 1].rstrip() + "\u2026"
+                         for line in out)
     # Some text is left: the last line ends with "…".
     last = out[-1]
     out[-1] = (last[: width - 1].rstrip() + "…") if len(last) >= width else last + " …"

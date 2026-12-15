@@ -12,6 +12,12 @@ COMPARISON_UNITS <- c("countries", "institutions")
 #' percentage of the row value's documents. The `n_rows` and `n_columns` values
 #' found in most documents are kept; every pair is listed, zeros included.
 #'
+#' `specialization()`: the activity index of each row value in each column
+#' value, `AI = (D_rc / D_r) / (D_c / D)`, and the relative specialisation
+#' index `RSI = (AI - 1) / (AI + 1)`, D counting the documents that have a
+#' value of both fields (full counting). AI = 1 (RSI = 0): the same weight as
+#' in the corpus; RSI runs from -1 (absent) to 1.
+#'
 #' `collaboration_matrix()`: the documents co-signed by two of the `n` most
 #' productive countries or institutions, the units grouped by their Louvain
 #' community in the collaboration network (largest first), then by documents.
@@ -36,6 +42,7 @@ COMPARISON_UNITS <- c("countries", "institutions")
 #' @examples
 #' corpus <- example_corpus()
 #' cross_table(corpus, "countries", "keywords", 5, 5)
+#' specialization(corpus, "countries", "keywords", 5, 5)
 #' collaboration_matrix(corpus, "countries", 5)
 #' compare_periods(corpus, c(2015, 2019), c(2020, 2024), "keywords", 10)
 #' compare_groups(corpus, list(countries = "Morocco"), list(countries = "Spain"), "keywords", 10)
@@ -68,6 +75,42 @@ cross_table <- function(corpus, rows = "countries", columns = "keywords", n_rows
   g[is.na(documents), documents := 0L]
   g[, documents := as.integer(documents)]
   g[, share := np_round(100 * documents / totals$N[match(row, totals$v)], 1)]
+  as_result(g)
+}
+
+#' @rdname comparison
+#' @export
+specialization <- function(corpus, rows = "countries", columns = "keywords", n_rows = 10,
+                           n_columns = 10) {
+  check_corpus(corpus)
+  check_flow_field(rows)
+  check_flow_field(columns)
+  if (identical(rows, columns)) stop("rows and columns must be two different fields", call. = FALSE)
+  empty <- data.frame(row = character(), column = character(), documents = integer(),
+                      activity_index = numeric(), rsi = numeric())
+  by_row <- values_by_doc(corpus, rows)
+  by_col <- values_by_doc(corpus, columns)
+  both <- intersect(unique(by_row$eid), unique(by_col$eid))
+  if (!length(both)) return(empty)
+  by_row <- by_row[eid %in% both]
+  by_col <- by_col[eid %in% both]
+  total <- length(both)
+  top_rows <- top_values(by_row, n_rows)
+  top_cols <- top_values(by_col, n_columns)
+  row_n <- by_row[, .N, by = "v"]
+  col_n <- by_col[, .N, by = "v"]
+  m <- merge(by_row[v %in% top_rows], by_col[v %in% top_cols], by = "eid",
+             allow.cartesian = TRUE, sort = FALSE)
+  pairs <- m[, list(documents = .N), by = list(row = v.x, column = v.y)]
+  g <- data.table::data.table(row = rep(top_rows, each = length(top_cols)),
+                              column = rep(top_cols, times = length(top_rows)))
+  g[, documents := pairs$documents[match(paste(row, column, sep = "\r"),
+                                         paste(pairs$row, pairs$column, sep = "\r"))]]
+  g[is.na(documents), documents := 0L]
+  g[, documents := as.integer(documents)]
+  ai <- (g$documents / row_n$N[match(g$row, row_n$v)]) / (col_n$N[match(g$column, col_n$v)] / total)
+  g[, activity_index := py_round(ai, 2)]
+  g[, rsi := py_round((ai - 1) / (ai + 1), 3)]
   as_result(g)
 }
 

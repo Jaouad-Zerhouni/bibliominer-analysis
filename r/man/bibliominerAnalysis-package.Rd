@@ -10,8 +10,17 @@ Bibliominer's indicators, tables and figures in R, computed from the file
 the Bibliominer cleaning exports. Start with \code{\link[=read_corpus]{read_corpus()}}; every other
 function takes the corpus as its first argument.
 }
+\seealso{
+Useful links:
+\itemize{
+  \item \url{https://www.bibliominer.org}
+  \item \url{https://github.com/Jaouad-Zerhouni/bibliominer-analysis}
+  \item Report bugs at \url{https://github.com/Jaouad-Zerhouni/bibliominer-analysis/issues}
+}
+
+}
 \author{
-\strong{Maintainer}: Jaouad Zerhouni \email{j.zerhouni@edu.umi.ac.ma}
+\strong{Maintainer}: Jaouad Zerhouni \email{jaouadzerhouni01@gmail.com}
 
 Authors:
 \itemize{

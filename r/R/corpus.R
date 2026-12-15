@@ -8,7 +8,7 @@ new_corpus <- function(tables, source_path = NULL, prepared = FALSE) {
   # Before any analysis: one spelling per author and keyword, English titles
   # and author keywords only. `prepared` skips it for tables taken from a
   # prepared corpus (a filter, a keyword removed).
-  if (!prepared) tables <- unify_spellings(english_only(tables))
+  if (!prepared) tables <- unify_spellings(english_only(drop_duplicate_documents(tables)))
   out <- lapply(TABLE_NAMES, function(nm) data.table::as.data.table(tables[[nm]]))
   names(out) <- TABLE_NAMES
   out$source_path <- if (is.null(source_path)) NULL else as.character(source_path)
@@ -177,7 +177,9 @@ as_terms <- function(x) if (is.null(x)) NULL else as.character(unlist(x))
 #' new corpus.
 #'
 #' @param corpus A `bibliominer_corpus`.
-#' @param years A range `c(min, max)` or a vector of years.
+#' @param years A range `c(first, last)`, an end left open with `NA`
+#'   (`c(2020, NA)`: 2020 onwards); a list keeps those years only
+#'   (`list(2015, 2020)`: 2015 and 2020), and so does a vector of another length.
 #' @param doc_types,countries,sources Values of the document type, the
 #'   affiliation country and the source title.
 #' @param keywords The documents carrying one of these author keywords (case,
@@ -211,6 +213,12 @@ as_terms <- function(x) if (is.null(x)) NULL else as.character(unlist(x))
 #'   the language go.
 #' @param cities The documents with an affiliation in one of these cities
 #'   (the city of the cleaned affiliation).
+#' @param funded `TRUE` for the documents with Funding Details or Funding
+#'   Texts filled, `FALSE` for those without; a file without these columns
+#'   keeps no document either way.
+#' @param collaboration One or more of `"single"` (one author), `"national"`
+#'   (several authors, at most one country) and `"international"` (two
+#'   countries or more).
 #' @return A `bibliominer_corpus`.
 #' @examples
 #' corpus <- example_corpus()
@@ -223,7 +231,8 @@ filter_corpus <- function(corpus, years = NULL, doc_types = NULL, countries = NU
                           text_fields = TEXT_FIELDS, authors = NULL, institutions = NULL,
                           languages = NULL, eids = NULL, min_citations = NULL,
                           databases = NULL, open_access = NULL, in_press = TRUE,
-                          quartiles = NULL, scimago = NULL, exclude = NULL, cities = NULL) {
+                          quartiles = NULL, scimago = NULL, exclude = NULL, cities = NULL,
+                          funded = NULL, collaboration = NULL) {
   check_corpus(corpus)
   d <- corpus$documents
   keep <- rep(TRUE, nrow(d))
@@ -259,12 +268,15 @@ filter_corpus <- function(corpus, years = NULL, doc_types = NULL, countries = NU
     keep <- keep & d$eid %in% documents_with_text(corpus, as_terms(text), text_fields)
   }
   if (length(years)) {
-    years <- as.integer(unlist(years))
     yr <- d$year
-    if (length(years) == 2 && !anyNA(years) && years[2] - years[1] != 1) {
-      keep <- keep & !is.na(yr) & yr >= years[1] & yr <= years[2]
+    if (!is.list(years) && length(years) == 2) {
+      years <- as.integer(years)
+      inside <- !is.na(yr)
+      if (!is.na(years[1])) inside <- inside & yr >= years[1]
+      if (!is.na(years[2])) inside <- inside & yr <= years[2]
+      keep <- keep & inside
     } else {
-      keep <- keep & yr %in% years
+      keep <- keep & yr %in% as.integer(unlist(years))
     }
   }
   if (length(doc_types)) keep <- keep & d$doc_type %in% as_terms(doc_types)
@@ -276,6 +288,20 @@ filter_corpus <- function(corpus, years = NULL, doc_types = NULL, countries = NU
   if (length(cities)) {
     a <- corpus$affiliations
     keep <- keep & d$eid %in% a$eid[a$city %in% as_terms(cities)]
+  }
+  if (!is.null(funded)) {
+    flag <- if (is.null(d$funded)) rep(NA, nrow(d)) else as.logical(d$funded)
+    keep <- keep & !is.na(flag) & flag == isTRUE(funded)
+  }
+  if (length(collaboration)) {
+    wanted <- as_terms(collaboration)
+    unknown <- setdiff(wanted, COLLABORATION_KINDS)
+    if (length(unknown)) {
+      stop(sprintf("collaboration: %s is not one of %s", paste(unknown, collapse = ", "),
+                   paste(COLLABORATION_KINDS, collapse = ", ")), call. = FALSE)
+    }
+    kinds <- collaboration_kinds(corpus)
+    keep <- keep & kinds[as.character(d$eid)] %in% wanted
   }
   ids <- unique(d$eid[keep])
   tables <- list(documents = d[keep])

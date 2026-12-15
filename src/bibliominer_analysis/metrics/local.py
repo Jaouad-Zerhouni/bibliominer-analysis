@@ -253,7 +253,7 @@ def historiograph(corpus, n: int = 25) -> dict:
         ["local_citations", "global_citations", "eid"],
         ascending=[False, False, True], kind="stable").head(n)
     if keep.empty:
-        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+        return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0, "directed": True}
 
     keep = keep.copy()
     keep["label"] = _labels(keep)
@@ -275,6 +275,7 @@ def historiograph(corpus, n: int = 25) -> dict:
                   for s, t in zip(edges["citing"], edges["cited"])],
         "n_nodes": len(nodes),
         "n_edges": int(len(edges)),
+        "directed": True,
     }
 
 
@@ -291,7 +292,7 @@ def citation_network(corpus, unit: str = "sources", top_n: int = 40,
     from collections import Counter
 
     pairs = citation_pairs(corpus)
-    empty = {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
+    empty = {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0, "directed": True}
     if pairs.empty:
         return empty
 
@@ -338,7 +339,7 @@ def citation_network(corpus, unit: str = "sources", top_n: int = 40,
     return {"nodes": nodes,
             "edges": sorted(edges, key=lambda e: (-e["weight"], str(e["source"]),
                                                   str(e["target"]))),
-            "n_nodes": len(nodes), "n_edges": len(edges)}
+            "n_nodes": len(nodes), "n_edges": len(edges), "directed": True}
 
 
 def _unit_members(corpus, unit: str, level: str = "parent") -> dict:

@@ -17,7 +17,7 @@ from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from ..networks.analysis import layout as compute_layout
-from .palette import RENDER_RC, categorical, chrome, no_timestamp
+from .palette import RENDER_RC, categorical, chrome, fitted_size, no_timestamp
 
 __all__ = ["render_network", "NetworkFigureError"]
 
@@ -87,6 +87,40 @@ def _draw_edges(ax, edges, positions, colour, n_nodes: int) -> None:
                 color=colour, zorder=1,
                 linewidth=0.3 + 1.7 * share,
                 alpha=floor + (0.6 - floor) * share)
+
+
+def _draw_arrows(ax, edges, positions, radius_of, colour) -> None:
+    """Directed links: an arrow from the citing to the cited node, stopping at
+    the edge of its disc."""
+    for edge in edges:
+        source, target = str(edge.get("source")), str(edge.get("target"))
+        if source not in positions or target not in positions:
+            continue
+        ax.annotate("", xy=positions[target], xytext=positions[source], zorder=1,
+                    arrowprops=dict(arrowstyle="-|>", color=colour, linewidth=0.8,
+                                    alpha=0.7, mutation_scale=9,
+                                    shrinkA=radius_of.get(source, 0.0),
+                                    shrinkB=radius_of.get(target, 0.0) + 1.0))
+
+
+def chronological_layout(graph: Dict[str, Any]) -> Dict[str, List[float]]:
+    """Garfield's historiograph: each document at its year on the horizontal
+    axis; the documents of one year stacked around the axis, the most locally
+    cited in the middle. A document without a year goes before the first."""
+    nodes = list(graph.get("nodes") or [])
+    years = [n.get("year") for n in nodes if n.get("year") is not None]
+    first = min(years) - 1 if years else 0
+    by_year: Dict[Any, list] = {}
+    for n in nodes:
+        by_year.setdefault(n.get("year") if n.get("year") is not None else first, []).append(n)
+    coords: Dict[str, List[float]] = {}
+    for year, group in by_year.items():
+        group.sort(key=lambda n: (-float(n.get("local_citations") or 0), str(n["id"])))
+        for k, n in enumerate(group):
+            # 0, 1, -1, 2, -2...: the most cited on the axis line.
+            offset = (k + 1) // 2 * (1 if k % 2 else -1)
+            coords[str(n["id"])] = [float(year), 0.8 * offset]
+    return coords
 
 
 def _place_labels(fig, ax, nodes, areas, positions, colour, limit: int,
@@ -162,7 +196,14 @@ def short_label(label: Any, limit: int = 28) -> str:
     return text[: limit - 1].rstrip() + "…"
 
 
-def _add_community_legend(ax, nodes, palette, skin) -> None:
+def _below_axis(ax) -> float:
+    """The height, in axes units, just under the year axis and its title."""
+    ax.figure.canvas.draw()
+    box = ax.xaxis.get_tightbbox(ax.figure.canvas.get_renderer())
+    return ax.transAxes.inverted().transform((0, box.y0))[1] - 0.02 if box else -0.12
+
+
+def _add_community_legend(ax, nodes, palette, skin, below_axis: bool = False) -> None:
     """A legend of the communities, when there is more than one."""
     from matplotlib.lines import Line2D
 
@@ -193,7 +234,9 @@ def _add_community_legend(ax, nodes, palette, skin) -> None:
             f"+ {len(rest)} smaller clusters · {sum(s for _, s in rest)} nodes")))
     # Below the map, so that it covers no node.
     legend = ax.legend(handles=handles, loc="upper left",
-                       bbox_to_anchor=(0, -0.02), ncol=min(len(handles), 4),
+                       bbox_to_anchor=(0, _below_axis(ax) if below_axis else -0.02),
+                       # About 2.6 inches a column: a single-column figure keeps its width.
+                       ncol=min(len(handles), 4, max(1, int(ax.figure.get_figwidth() // 2.6))),
                        frameon=False, fontsize=7.5,
                        handletextpad=0.4, columnspacing=1.6)
     for text in legend.get_texts():
@@ -209,6 +252,22 @@ def _fit_margins(fig, ax, areas) -> None:
     side_pt = min(box.width, box.height) * 72.0 / fig.dpi
     radius_pt = (max(areas) ** 0.5) / 2 if areas else 0.0
     ax.margins(0.06 + (radius_pt / side_pt if side_pt > 0 else 0.08))
+
+
+def _min_aspect(ax, points: List[List[float]], ratio: float = 0.6) -> None:
+    """Nodes on a line (three countries in a star) would give a strip a few
+    pixels high: the drawn extent spans, on each side, at least `ratio` of the
+    other (an invisible segment widens it before the margins are fitted)."""
+    xs = [p[0] for p in points]
+    ys = [p[1] for p in points]
+    w, h = max(xs) - min(xs), max(ys) - min(ys)
+    cx, cy = (max(xs) + min(xs)) / 2.0, (max(ys) + min(ys)) / 2.0
+    if w <= 0 and h <= 0:
+        return
+    if h < ratio * w:
+        ax.plot([cx, cx], [cy - ratio * w / 2.0, cy + ratio * w / 2.0], alpha=0)
+    elif w < ratio * h:
+        ax.plot([cx - ratio * h / 2.0, cx + ratio * h / 2.0], [cy, cy], alpha=0)
 
 
 def _in_render_rc(func):
@@ -235,6 +294,8 @@ def render_network(
     width: float = 9.0,
     height: float = 7.0,
     dpi: int = 200,
+    directed: bool = False,
+    year_axis: bool = False,
 ) -> bytes:
     """Draws a network and returns the image's bytes.
 
@@ -244,6 +305,8 @@ def render_network(
     ``weight`` or a key set by `annotate` (``pagerank``, ``betweenness``...).
     ``label_top``: how many of the largest nodes are labelled. ``label_chars``:
     longest label in characters, 0 for full labels (a final "(year)" is kept).
+    ``directed``: arrows from source to target. ``year_axis``: the horizontal
+    coordinate is a year, and the axis shows it (`chronological_layout`).
 
     Raises `NetworkFigureError` on an empty network.
     """
@@ -272,16 +335,19 @@ def render_network(
 
     # A `Figure` with its Agg canvas, never `pyplot`: no window, and the user's
     # backend is left alone.
-    fig = Figure(figsize=(width, height), dpi=dpi)
+    fig = Figure(figsize=fitted_size(width, height), dpi=dpi)
     FigureCanvasAgg(fig)
     ax = fig.subplots()
     fig.patch.set_facecolor(skin["surface"])
     ax.set_facecolor(skin["surface"])
 
-    if edges:
+    areas = _node_areas(placed, size_by)
+    if edges and directed:
+        radius_of = {str(node["id"]): (area ** 0.5) / 2 for node, area in zip(placed, areas)}
+        _draw_arrows(ax, edges, positions, radius_of, skin["muted"])
+    elif edges:
         _draw_edges(ax, edges, positions, skin["muted"], len(placed))
 
-    areas = _node_areas(placed, size_by)
     ax.scatter([positions[str(node["id"])][0] for node in placed],
                [positions[str(node["id"])][1] for node in placed],
                s=areas, c=_node_colours(placed, palette, skin["muted"]),
@@ -295,18 +361,29 @@ def render_network(
         ax.set_title(title, fontsize=11, color=skin["text_primary"],
                      loc="left", pad=12)
 
-    # No axes: MDS coordinates have no unit.
-    ax.set_xticks([])
+    # No axes: MDS coordinates have no unit; a chronology keeps its years.
     ax.set_yticks([])
-    for side in ax.spines.values():
-        side.set_visible(False)
+    for name, side in ax.spines.items():
+        side.set_visible(year_axis and name == "bottom")
+    if year_axis:
+        from matplotlib.ticker import MaxNLocator
+        ax.xaxis.set_major_locator(MaxNLocator(integer=True))
+        ax.tick_params(axis="x", labelsize=8, colors=skin["text_secondary"])
+        ax.spines["bottom"].set_color(skin["muted"])
+        ax.set_xlabel("Year", fontsize=9, color=skin["text_secondary"])
+    else:
+        ax.set_xticks([])
+    # A chronology is wide by nature: a lower floor, or the documents sit in a
+    # band of empty space.
+    _min_aspect(ax, [positions[str(node["id"])] for node in placed],
+                ratio=0.35 if year_axis else 0.6)
     _fit_margins(fig, ax, areas)
 
     if label_top > 0:
         _place_labels(fig, ax, placed, areas, positions, skin["text_primary"],
                       label_top, label_chars)
 
-    _add_community_legend(ax, placed, palette, skin)
+    _add_community_legend(ax, placed, palette, skin, below_axis=year_axis)
 
     buffer = io.BytesIO()
     fig.savefig(buffer, format=_MPL_FORMAT.get(fmt, fmt),

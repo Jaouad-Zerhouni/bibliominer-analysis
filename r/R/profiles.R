@@ -213,3 +213,54 @@ keyword_profile <- function(corpus, unit = "sources", n = 15, per_unit = 5, kind
   names(out)[1] <- col
   as_result(out)
 }
+
+#' Themes over time
+#'
+#' Each theme of [thematic_map()] (same options), year by year: when a cluster
+#' of the field appears, grows and fades. A document counts once, divided
+#' between its themes by its keywords (as in [thematic_profile()]); a document
+#' without a year is left out. `share` is the percentage of the year's
+#' documents that have a theme; `mean_year` the theme's mean year, its
+#' documents weighted (an early theme has a low one). Every year between the
+#' first and the last; the themes in the map's order.
+#'
+#' @inheritParams document_themes
+#' @return A data frame: `cluster`, `theme`, `year`, `documents`, `share`,
+#'   `mean_year`.
+#' @examples
+#' head(theme_timeline(example_corpus(), top_n = 40))
+#' @export
+theme_timeline <- function(corpus, top_n = 100, min_weight = 2, kind = "author", exclude = NULL,
+                           resolution = 1, algorithm = "louvain") {
+  check_corpus(corpus)
+  empty <- data.frame(cluster = integer(), theme = character(), year = integer(),
+                      documents = numeric(), share = numeric(), mean_year = numeric(),
+                      stringsAsFactors = FALSE)
+  if (length(exclude)) corpus <- without_keywords(corpus, exclude)
+  r <- document_themes_ordered(corpus, top_n, min_weight, kind, resolution, algorithm)
+  themes <- data.table::as.data.table(r$themes)
+  if (!nrow(themes)) return(empty)
+  themes[, w := keywords / sum(keywords), by = "eid"]
+  d <- corpus$documents
+  themes[, year := d$year[match(eid, d$eid)]]
+  themes <- themes[!is.na(year)]
+  if (!nrow(themes)) return(empty)
+  themes <- themes[py_order(themes$eid)]
+  year_total <- themes[!duplicated(eid), .N, by = "year"]
+  per <- themes[, list(documents = sum(w)), by = c("cluster", "year")]
+  names_ <- stats::setNames(themes$theme, themes$cluster)
+  span <- seq(min(year_total$year), max(year_total$year))
+  totals <- year_total$N[match(span, year_total$year)]
+  totals[is.na(totals)] <- 0L
+  rows <- lapply(r$order[r$order %in% themes$cluster], function(cl) {
+    d_ <- per$documents[per$cluster == cl][match(span, per$year[per$cluster == cl])]
+    d_[is.na(d_)] <- 0
+    total <- sum(d_)
+    mean_year <- if (total) sum(span * d_) / total else NA_real_
+    data.frame(cluster = as.integer(cl), theme = unname(names_[as.character(cl)]),
+               year = as.integer(span), documents = py_round(d_, 2),
+               share = ifelse(totals > 0, py_round(100 * d_ / pmax(totals, 1), 1), NA_real_),
+               mean_year = py_round(mean_year, 2), stringsAsFactors = FALSE)
+  })
+  as_result(do.call(rbind, rows))
+}

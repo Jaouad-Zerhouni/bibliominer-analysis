@@ -137,6 +137,9 @@ def table_completeness(corpus) -> pd.DataFrame:
     return pd.DataFrame(rows, columns=cols)
 
 
+from ..io.reader import DUPLICATES_REMOVED, _year_text  # noqa: E402
+
+
 def _norm_title(value: Any) -> str:
     if not isinstance(value, str):
         return ""
@@ -147,35 +150,48 @@ def _norm_title(value: Any) -> str:
 
 
 def duplicates(corpus) -> pd.DataFrame:
-    """Probable duplicates, by DOI then by normalised title.
+    """Duplicates found in the corpus.
 
-    Columns: ``kind``, ``key``, ``documents``, ``titles``. A conference and a
-    journal version of one article are listed too: each counts in every
-    indicator.
+    Columns: ``kind``, ``key``, ``documents``, ``titles``, ``status``. A
+    document listed twice (same DOI, or same title, year and authors without
+    DOI) is counted once: its row says which version stays and which were left
+    out (`reader.drop_duplicate_documents`). Two documents that share only a
+    title, a conference and a journal version for instance, are listed too;
+    both are counted.
     """
-    cols = ["kind", "key", "documents", "titles"]
+    cols = ["kind", "key", "documents", "titles", "status"]
     docs = corpus.documents
     if docs.empty:
         return pd.DataFrame(columns=cols)
 
     rows = []
-    if "doi" in docs.columns:
-        d = docs[is_filled(docs["doi"])].copy()
-        d["key"] = d["doi"].map(str).str.strip().str.lower()
-        for key, g in d.groupby("key"):
-            if len(g) > 1:
-                rows.append({"kind": "DOI", "key": key, "documents": len(g),
-                             "titles": " | ".join(str(t)[:60] for t in g["title"])})
+    if DUPLICATES_REMOVED in docs.columns:
+        kept = docs[is_filled(docs[DUPLICATES_REMOVED])]
+        has_doi = (is_filled(kept["doi"]) if "doi" in kept.columns
+                   else pd.Series(False, index=kept.index))
+        found = []
+        for i in kept.index:
+            left = str(kept.at[i, DUPLICATES_REMOVED])
+            if has_doi[i]:
+                kind, key = "DOI", str(kept.at[i, "doi"]).strip().lower()
+            else:
+                kind, key = "Title", _norm_title(kept.at[i, "title"])[:80]
+            year = _year_text(kept.at[i, "year"])
+            here = "%s (%s)" % (kept.at[i, "eid"], year) if year else str(kept.at[i, "eid"])
+            found.append({"kind": kind, "key": key, "documents": 1 + len(left.split("; ")),
+                          "titles": str(kept.at[i, "title"])[:60],
+                          "status": "Counted once: %s kept, %s left out" % (here, left)})
+        rows += sorted(found, key=lambda r: (r["kind"], r["key"]))
 
     if "title" in docs.columns:
         d = docs.copy()
         d["key"] = d["title"].map(_norm_title)
         d = d[d["key"].str.len() >= 25]
-        seen = {r["key"] for r in rows}
         for key, g in d.groupby("key"):
-            if len(g) > 1 and key not in seen:
+            if len(g) > 1:
                 rows.append({"kind": "Title", "key": key[:80], "documents": len(g),
-                             "titles": " | ".join(str(t)[:60] for t in g["title"])})
+                             "titles": " | ".join(str(t)[:60] for t in g["title"]),
+                             "status": "Counted separately: different DOI, year or authors"})
 
     if not rows:
         return pd.DataFrame(columns=cols)

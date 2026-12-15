@@ -14,7 +14,9 @@ these tables.
 from __future__ import annotations
 
 import hashlib
+import io
 import re
+import warnings
 from pathlib import Path
 from typing import Any, Dict, List, Optional, Union
 
@@ -32,9 +34,38 @@ TABLE_NAMES = ("documents", "authors", "affiliations",
 def read_csv(path: PathLike) -> pd.DataFrame:
     """Reads an export with every column as text: an 11-digit Scopus identifier
     must not become a float, nor "0123" lose its zero.
+
+    A file saved again by Excel is read too: in Windows-1252 rather than UTF-8
+    (with a warning), and with semicolons between columns where Excel uses them.
     """
-    return pd.read_csv(path, dtype=str, keep_default_na=False,
-                       na_values=[""], encoding="utf-8-sig", low_memory=False)
+    if hasattr(path, "read"):
+        raw = path.read()
+    else:
+        with open(path, "rb") as f:
+            raw = f.read()
+    if isinstance(raw, str):
+        text = raw
+    else:
+        try:
+            text = raw.decode("utf-8-sig")
+        except UnicodeDecodeError:
+            try:
+                text = raw.decode("cp1252")
+            except UnicodeDecodeError:
+                raise ValueError(NOT_UTF8) from None
+            warnings.warn(READ_AS_CP1252, stacklevel=2)
+    head = text.split("\n", 1)[0]
+    sep = ";" if head.count(";") > head.count(",") else ","
+    return pd.read_csv(io.StringIO(text), dtype=str, keep_default_na=False,
+                       na_values=[""], sep=sep, low_memory=False)
+
+
+#: A file saved again by Excel is often no longer UTF-8 (Windows-1252).
+READ_AS_CP1252 = ("The file is not in UTF-8, probably saved again by Excel: it is "
+                  "read as Windows-1252. Check the accented letters, or use the file "
+                  "exported by the cleaning.")
+NOT_UTF8 = ("The file is neither UTF-8 nor Windows-1252. Use the file exported by "
+            "the cleaning, or save it as \"CSV UTF-8 (comma delimited)\".")
 
 
 class NotCleanedError(ValueError):
@@ -100,7 +131,8 @@ def check_cleaned(df: pd.DataFrame) -> None:
 
 def _doc_id(row: Dict[str, Any], fallback: int) -> str:
     """Stable identifier of a document: EID, otherwise DOI, otherwise a hash of
-    the title. Needed to join the six tables together."""
+    the title (made unique by `build_tables`). Needed to join the six tables
+    together."""
     for col in (S.COL_EID, S.COL_DOI):
         v = P._cell(row.get(col))
         if v:
@@ -156,11 +188,21 @@ def build_tables(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
     kws: List[Dict[str, Any]] = []
     refs: List[Dict[str, Any]] = []
 
+    has_funding = S.COL_FUNDING in df.columns or S.COL_FUNDING_TEXT in df.columns
+
     def col(row, name):
         return P._cell(row.get(name)) if name in df.columns else ""
 
+    seen: Dict[str, int] = {}
     for i, row in enumerate(df.to_dict("records")):
         eid = _doc_id(row, i)
+        # Two documents without EID or DOI can share a title ("Preface",
+        # "Editorial"): the second becomes "t:…-2", the third "t:…-3", in file
+        # order, so that they are never merged into one document.
+        if eid.startswith("t:"):
+            seen[eid] = seen.get(eid, 0) + 1
+            if seen[eid] > 1:
+                eid = "%s-%d" % (eid, seen[eid])
 
         docs.append({
             "eid": eid,
@@ -184,6 +226,10 @@ def build_tables(df: pd.DataFrame) -> Dict[str, pd.DataFrame]:
             "publisher": col(row, S.COL_PUBLISHER) or None,
             "stage": col(row, S.COL_STAGE) or None,
             "correspondence": col(row, S.COL_CORRESPONDENCE) or None,
+            "funding": col(row, S.COL_FUNDING) or None,
+            # None when the export has neither funding column: unknown, not unfunded.
+            "funded": (bool(col(row, S.COL_FUNDING) or col(row, S.COL_FUNDING_TEXT))
+                       if has_funding else None),
         })
 
         # Authors
@@ -238,7 +284,8 @@ _EXPECTED = {
     "documents": ["eid", "title", "year", "source", "source_abbr", "doc_type",
                   "language", "cited_by", "cited_known", "cited_by_source", "databases",
                   "doi", "link", "abstract",
-                  "open_access", "issn", "publisher", "stage", "correspondence"],
+                  "open_access", "issn", "publisher", "stage", "correspondence",
+                  "funding", "funded"],
     "authors": ["eid", "position", "name", "full_name", "scopus_id"],
     "affiliations": ["eid", "aff_pos", "raw", "labelled"] + list(S.AFF_COLUMNS),
     "author_affiliations": ["eid", "position", "aff_pos", "raw"],
@@ -273,24 +320,25 @@ def most_used_by(keys: pd.Series, text: pd.Series) -> pd.Series:
 
 
 def _loose_key(text: str) -> str:
-    """Comparison key: lower case, no accents, letters and digits only."""
+    """Comparison key: lower case, no accents, letters, digits, "+" and "#" only."""
     import unicodedata
     s = unicodedata.normalize("NFKD", text)
     s = "".join(ch for ch in s if not unicodedata.combining(ch)).lower()
-    return "".join(ch for ch in s if ch.isalnum())
+    return "".join(ch for ch in s if ch.isalnum() or ch in "+#")
 
 
 def countries_told_apart(f: pd.DataFrame) -> pd.DataFrame:
     """One institution's name written in two countries names two institutions ("Northeastern
     University" in Shenyang and in Boston, "National University of Science and Technology" in
     Islamabad and in Dhi Qar): each takes its country, "Northeastern University (China)", so
-    no ranking adds them up. A campus abroad counts apart the same way. Without a country, the
-    name stays as written."""
+    no ranking adds them up. A campus abroad counts apart the same way, and so does a city
+    ("Cambridge (United Kingdom)", "Cambridge (United States)"). Without a country, the name
+    stays as written."""
     from .schema import INDEPENDENT_LABEL
     if "country" not in f.columns:
         return f
     country = f["country"].astype("string").str.strip()
-    for col in ("parent1", "parent2"):
+    for col in ("parent1", "parent2", "city"):
         if (col not in f.columns or pd.api.types.is_bool_dtype(f[col])
                 or pd.api.types.is_numeric_dtype(f[col])):
             continue
@@ -359,4 +407,61 @@ def unify_spellings(tables: Dict[str, pd.DataFrame]) -> Dict[str, pd.DataFrame]:
             norm = kind + "|" + text.str.lower()
             k.loc[known, "keyword"] = norm.map(most_used_by(norm, text))
             out["keywords"] = k
+    return out
+
+
+# Duplicates
+
+DUPLICATES_REMOVED = "duplicates_removed"
+
+
+def _year_text(value: Any) -> str:
+    y = pd.to_numeric(pd.Series([value]), errors="coerce").iloc[0]
+    return "" if pd.isna(y) else str(int(y))
+
+
+def drop_duplicate_documents(tables: Dict[str, pd.DataFrame]) -> Dict[str, pd.DataFrame]:
+    """One version of each document listed twice, so that no indicator counts it
+    twice: the same DOI, or, without DOI, the same title (25 characters or more),
+    year and authors. The most complete version stays (most references, then
+    most citations, then the first in the file) and names the others, with their
+    year, in `duplicates_removed`."""
+    docs = tables["documents"]
+    if len(docs) < 2:
+        return tables
+    from ..metrics.quality import _norm_title, is_filled
+    filled = (is_filled(docs["doi"]) if "doi" in docs.columns
+              else pd.Series(False, index=docs.index))
+    key = pd.Series("", index=docs.index, dtype=object)
+    key[filled] = "doi:" + docs.loc[filled, "doi"].map(str).str.strip().str.lower()
+    title = docs["title"].map(_norm_title)
+    a = tables["authors"].sort_values(["eid", "position"], kind="stable")
+    names = a.groupby("eid")["name"].agg(lambda s: "; ".join(s.dropna().map(str)))
+    years = docs["year"].map(_year_text)
+    no_doi = ~filled & (title.str.len() >= 25)
+    key[no_doi] = ("title:" + title[no_doi] + "|" + years[no_doi] + "|"
+                   + docs.loc[no_doi, "eid"].map(names).fillna(""))
+    key = key[key != ""]
+    dup = key[key.duplicated(keep=False)]
+    if dup.empty:
+        return tables
+    n_refs = tables["references"].groupby("eid").size()
+    cites = pd.to_numeric(docs["cited_by"], errors="coerce").fillna(0)
+    removed: set = set()
+    notes: Dict[Any, str] = {}
+    for k in sorted(set(dup)):
+        rows = list(dup.index[dup == k])
+        best = sorted(rows, key=lambda i: (-int(n_refs.get(docs.at[i, "eid"], 0)),
+                                           -float(cites[i])))[0]
+        others = [i for i in rows if i != best]
+        removed.update(docs.loc[others, "eid"])
+        notes[best] = "; ".join("%s (%s)" % (docs.at[i, "eid"], years[i]) if years[i]
+                                else str(docs.at[i, "eid"]) for i in others)
+    out = dict(tables)
+    for name in TABLE_NAMES:
+        t = tables[name]
+        out[name] = t[~t["eid"].isin(removed)].reset_index(drop=True)
+    kept = docs[~docs["eid"].isin(removed)]
+    note = pd.Series([notes.get(i) for i in kept.index], dtype=object)
+    out["documents"] = out["documents"].assign(**{DUPLICATES_REMOVED: note})
     return out

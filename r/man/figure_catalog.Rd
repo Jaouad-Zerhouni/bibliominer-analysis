@@ -20,7 +20,8 @@ figure(
   fmt = NULL,
   path = NULL,
   dpi = 300,
-  style = NULL
+  style = NULL,
+  width = NULL
 )
 }
 \arguments{
@@ -40,6 +41,10 @@ network); by default the extension of \code{path}, otherwise PNG.}
 \item{path}{Where to write the image.}
 
 \item{dpi}{Resolution of PNG and JPG files.}
+
+\item{width}{"single" (90 mm), "double" (190 mm) or a width in millimetres,
+the journal's column: the figure is drawn at that width, its height in
+proportion, and the fonts keep their size in points. \code{NULL}: its own size.}
 }
 \value{
 \code{figure()}: the file's bytes (a raw vector), invisibly when

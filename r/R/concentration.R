@@ -84,17 +84,25 @@ concentration <- function(corpus, unit = "authors") {
   check_corpus(corpus)
   s <- unit_series(corpus, unit)
   empty <- list(unit = unit, entities = 0L, documents = 0L, gini = NULL, cr4 = NULL,
-                cr10 = NULL, top_share_10pct = NULL, lorenz = lorenz(numeric()))
+                cr10 = NULL, top_share_10pct = NULL, top_share_20pct = NULL,
+                entities_for_80pct = NULL, hhi = NULL, hhi_equivalent = NULL,
+                lorenz = lorenz(numeric()))
   if (!length(s)) return(empty)
   values <- sort(as.numeric(s), decreasing = TRUE)
   total <- sum(values)
   if (total <= 0) return(empty)
   n <- length(values)
   top10 <- max(1L, as.integer(round(0.1 * n)))
+  top20 <- max(1L, as.integer(round(0.2 * n)))
+  hhi <- sum((values / total)^2)
+  reach <- which(cumsum(values) >= 0.8 * total)[1]
   list(unit = unit, entities = n, documents = as.integer(total), gini = gini(values),
        cr4 = np_round(100 * sum(utils::head(values, 4)) / total, 1),
        cr10 = np_round(100 * sum(utils::head(values, 10)) / total, 1),
        top_share_10pct = np_round(100 * sum(utils::head(values, top10)) / total, 1),
+       top_share_20pct = np_round(100 * sum(utils::head(values, top20)) / total, 1),
+       entities_for_80pct = np_round(100 * reach / n, 1),
+       hhi = np_round(hhi, 4), hhi_equivalent = np_round(1 / hhi, 2),
        lorenz = lorenz(values))
 }
 
@@ -107,7 +115,9 @@ concentration_summary <- function(corpus) {
     na <- function(v) if (is.null(v)) NA_real_ else v
     data.frame(unit = u, entities = r$entities, documents = r$documents, gini = na(r$gini),
                cr4 = na(r$cr4), cr10 = na(r$cr10), top_share_10pct = na(r$top_share_10pct),
-               stringsAsFactors = FALSE)
+               top_share_20pct = na(r$top_share_20pct),
+               entities_for_80pct = na(r$entities_for_80pct), hhi = na(r$hhi),
+               hhi_equivalent = na(r$hhi_equivalent), stringsAsFactors = FALSE)
   })
   as_result(do.call(rbind, rows))
 }

@@ -92,9 +92,14 @@ parse_authors <- function(authors, full_names = NULL, author_ids = NULL) {
   ids[hit] <- m[hit, 3]
   position <- si$pos
   position[is.na(position)] <- seq_len(n)[is.na(position)]
-  list(position = position, name = si$value,
-       full_name = empty_na(fulls), scopus_id = empty_na(ids))
+  # Scopus's placeholder for a document without authors is not an author.
+  real <- py_lower(py_strip(si$value)) != NO_AUTHOR
+  list(position = position[real], name = si$value[real],
+       full_name = empty_na(fulls)[real], scopus_id = empty_na(ids)[real])
 }
+
+# What Scopus writes in place of the authors of a document without any.
+NO_AUTHOR <- "[no author name available]"
 
 # The label of a "label: value" segment, as a column of `affiliations`, or NA.
 aff_label <- function(parts) {
@@ -274,6 +279,35 @@ RECONCILED_REF_PATTERN <- "^\\s*ref\\d+\\s*\\|"
 RAW_REF_END_PATTERN <- "(?<=\\(\\d{4}\\))\\s*;\\s*"
 REF_YEAR_PATTERN <- "\\((\\d{4})\\)"
 DOI_PATTERN <- "10\\.\\d{4,9}/[^\\s,;]+"
+# An author as a raw reference writes it: "Gonzalez A.J.", "Santos Jr. E.".
+REF_AUTHOR_PATTERN <- "^[^\\d,;()]+ [A-Z][a-z]?\\.(?:[ -]?[A-Z][a-z]?\\.)*$"
+
+# The raw references of a cell. A reference without "(year)" ("Dinh H.,
+# Consistency of test case..., Proceedings of ICTAI 2004") also ends at the
+# next ";" when its last part holds the title (a comma) and what follows is an
+# author's name: otherwise it would swallow the next reference.
+raw_ref_items <- function(s) {
+  chunks <- if (stringi::stri_detect_regex(s, REF_YEAR_PATTERN)) {
+    stringi::stri_split_regex(s, RAW_REF_END_PATTERN)[[1]]
+  } else {
+    stringi::stri_split_fixed(s, LIST_SEP)[[1]]
+  }
+  out <- character()
+  for (chunk in chunks) {
+    parts <- stringi::stri_split_fixed(chunk, ";")[[1]]
+    start <- 1L
+    for (k in seq_len(length(parts) - 1L)) {
+      following <- stringi::stri_split_fixed(py_strip(parts[k + 1L]), ", ")[[1]][1]
+      if (grepl(", ", parts[k], fixed = TRUE) &&
+          stringi::stri_detect_regex(following, REF_AUTHOR_PATTERN)) {
+        out <- c(out, paste(parts[start:k], collapse = ";"))
+        start <- k + 1L
+      }
+    }
+    out <- c(out, paste(parts[start:length(parts)], collapse = ";"))
+  }
+  out
+}
 
 # The references of a document, reconciled by the cleaning
 # ("ref1 | 10.1007/... | 2016 | Lane, Moss | A guided tour...") or raw as
@@ -302,11 +336,7 @@ parse_references <- function(cell) {
                 ref_year = as.integer(ref_year), ref_authors = ref_authors,
                 ref_title = ref_title, ref_raw = items))
   }
-  items <- if (stringi::stri_detect_regex(s, REF_YEAR_PATTERN)) {
-    stringi::stri_split_regex(s, RAW_REF_END_PATTERN)[[1]]
-  } else {
-    stringi::stri_split_fixed(s, LIST_SEP)[[1]]
-  }
+  items <- raw_ref_items(s)
   items <- py_strip(items[nzchar(py_strip(items))])
   n <- length(items)
   out <- list(ref_pos = seq_len(n), ref_doi = rep(NA_character_, n),

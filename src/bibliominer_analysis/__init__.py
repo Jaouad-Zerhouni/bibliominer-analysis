@@ -1,7 +1,7 @@
 """Bibliometric analysis of a corpus cleaned with Bibliominer."""
 
 # Before the imports: `report` copies the version into the report's README.
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 from .model.corpus import Corpus  # noqa: E402
 from .report import Report  # noqa: E402

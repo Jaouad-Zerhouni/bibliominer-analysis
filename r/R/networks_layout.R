@@ -386,6 +386,12 @@ density_grid <- function(graph, coords, size = 48, bandwidth = NULL) {
   lo <- apply(P, 2, min)
   hi <- apply(P, 2, max)
   span <- pmax(hi - lo, 1e-9)
+  # Nodes on a line (three countries in a star) would give a strip: each side
+  # spans at least 60 % of the other.
+  centre <- (lo + hi) / 2
+  span <- pmax(span, 0.6 * max(span))
+  lo <- centre - span / 2
+  hi <- centre + span / 2
   lo <- lo - 0.08 * span
   hi <- hi + 0.08 * span
   xs <- seq(lo[1], hi[1], length.out = size)

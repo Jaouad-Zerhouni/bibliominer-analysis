@@ -50,6 +50,10 @@ COL_EID = "EID"
 COL_STAGE = "Publication Stage"
 #: The corresponding author: "Z. Wang; School of..., City, Country; email: ...".
 COL_CORRESPONDENCE = "Correspondence Address"
+#: The funders as Scopus extracts them: "Name, ACRONYM; Name (grant)".
+COL_FUNDING = "Funding Details"
+#: The acknowledgement paragraph itself.
+COL_FUNDING_TEXT = "Funding Texts"
 
 #: Required column: a file without titles is not a bibliographic export.
 REQUIRED_COLUMNS = (COL_TITLE,)
