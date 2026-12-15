@@ -451,8 +451,8 @@ def _ranked_journals(table):
     if table is not None and not table.empty and \
             (table.loc[table["quartile"] != "Not indexed", "documents"] > 0).any():
         return table
-    raise ValueError("No journal of the corpus is in a SCImago list: install one with "
-                     "install_scimago(path) to draw the quartiles.")
+    raise ValueError("No quartiles without a SCImago list holding the corpus's journals: "
+                     "install one with install_scimago(path).")
 
 
 _add("scimago-quartiles", "SCImago quartiles", "Sources",

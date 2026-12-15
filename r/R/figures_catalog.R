@@ -93,8 +93,8 @@ ranked_journals <- function(table) {
       any(as.numeric(table$documents[table$quartile != "Not indexed"]) > 0)) {
     return(table)
   }
-  stop("No journal of the corpus is in a SCImago list: install one with ",
-       "install_scimago(path) to draw the quartiles.", call. = FALSE)
+  stop("No quartiles without a SCImago list holding the corpus's journals: ",
+       "install one with install_scimago(path).", call. = FALSE)
 }
 
 # SCP and MCP are the two parts of a country's documents: one after the other,
