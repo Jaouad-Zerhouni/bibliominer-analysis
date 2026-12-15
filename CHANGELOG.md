@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+* `funders()`, `funding_summary()` and their figures no longer fail with pandas 3
+  (a funder without acronym read as a missing value).
+
 ## 0.2.1 (2026-12-15)
 
 * Two new filters in `Corpus.filter`: `funded` (documents with Funding Details or

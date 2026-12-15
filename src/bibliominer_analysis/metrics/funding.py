@@ -87,10 +87,10 @@ def funders(corpus: "Corpus", n: Optional[int] = 20) -> pd.DataFrame:
     # Initiative, AFRI", when that acronym points to a single funder.
     targets: Dict[str, set] = {}
     for key, acronym in zip(t["key"], t["acronym"]):
-        if acronym is not None:
+        if isinstance(acronym, str):
             targets.setdefault(acronym.lower(), set()).add(key)
     alias = {a: next(iter(k)) for a, k in targets.items() if len(k) == 1}
-    moved = [a is None and alias.get(k, k) != k for k, a in zip(t["key"], t["acronym"])]
+    moved = [not isinstance(a, str) and alias.get(k, k) != k for k, a in zip(t["key"], t["acronym"])]
     t["key"] = [alias[k] if m else k for k, m in zip(t["key"], moved)]
     named = t[[not m for m in moved]]
     names = most_used_by(named["key"], named["name"])
