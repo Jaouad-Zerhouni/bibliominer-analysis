@@ -46,7 +46,9 @@ def test_institution_in_another_script_is_drawn(tmp_path):
     rows[0]["Authors with affiliations"] = f"{first}, {aff}"
     path = tmp_path / "corpus.csv"
     with open(path, "w", encoding="utf-8", newline="") as f:
-        w = csv.DictWriter(f, fieldnames=list(rows[0])); w.writeheader(); w.writerows(rows)
+        w = csv.DictWriter(f, fieldnames=list(rows[0]))
+        w.writeheader()
+        w.writerows(rows)
     with _no_missing_glyph():
         assert Corpus.from_csv(path).figure("top-institutions", n=30, fmt="png", width="single")
 
