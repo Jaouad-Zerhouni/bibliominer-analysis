@@ -1,7 +1,15 @@
 # Changelog
 
-## 0.2.2 (2026-12-16)
+## 0.2.2 (2026-12-24)
 
+* `Corpus.filter(actors_only=True)`: with `countries`, `cities` or
+  `institutions`, keeps the same documents but only the authors and
+  affiliations of the places chosen, not every co-author of those documents.
+* Funders: a programme name ending in digits ("H2020") is read as an acronym.
+* Figures in a single journal column keep room for long institution names on
+  horizontal bars; names in other scripts (Chinese, Japanese, Korean, Arabic,
+  Devanagari, Thai) are drawn with an installed face instead of empty boxes.
+* The density map uses one hue by default.
 * Fractional counting (Perianes-Rodriguez, van Eck and Waltman, 2016) in every
   co-occurrence network: `counting="fractional"` in `network()`,
   `density_map()` and `export_network()`. A document with n items gives each
