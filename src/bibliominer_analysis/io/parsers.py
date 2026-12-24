@@ -188,6 +188,10 @@ def parse_affiliation(segment: str) -> Dict[str, Optional[str]]:
     # Fallback: a raw Scopus export
     rec["labelled"] = False
     from .countries import is_country
+    # "Korea, Republic of", "Iran, Islamic Republic of": a country written in two parts.
+    if len(parts) >= 2 and not is_country(parts[-1]) \
+            and is_country(parts[-2] + ", " + parts[-1]):
+        parts = parts[:-2] + [parts[-2] + ", " + parts[-1]]
     if not is_country(parts[-1]):
         # Without a recognised country the geography stays empty; the rightmost
         # segment is then the parent organisation.
@@ -309,6 +313,7 @@ def _raw_positions(parts: List[str], doc_affs) -> list:
 
 #: A reconciled reference starts with its "refN |" key.
 _RECONCILED_REF = re.compile(r"^\s*ref\d+\s*\|")
+_NEXT_RECONCILED = re.compile(r";\s*(?=ref\d+\s*\|)")
 #: In raw Scopus text a reference ends with its year in brackets and the next starts
 #: after the following ";" (a plain split on ";" would cut between its authors).
 _RAW_REF_END = re.compile(r"(?<=\(\d{4}\))\s*;\s*")
@@ -346,7 +351,7 @@ def _reconciled(item: str, i: int) -> Dict[str, Any]:
         "ref_doi": (doi or None) or None,
         "ref_year": _to_int(year),
         "ref_authors": authors or None,
-        "ref_title": title or None,
+        "ref_title": title if re.search(r"\w", title) else None,
         "ref_raw": item,
     }
 
@@ -360,8 +365,15 @@ def _raw_scopus(item: str, i: int) -> Dict[str, Any]:
     years = _YEAR.findall(item)
     doi = _DOI.search(item)
     parts = [p.strip() for p in item.split(";")]
-    last_author, _, rest = parts[-1].partition(", ")
-    authors = [p for p in parts[:-1] if p] + ([last_author] if rest else [])
+    # The authors end at the first part holding a comma; a ";" after it belongs
+    # to the title ("Smith J., Trees; a guided tour, Journal, (2019)").
+    k = next((i for i, p in enumerate(parts) if ", " in p), None)
+    if k is None:
+        authors, rest = [p for p in parts[:-1] if p], ""
+    else:
+        last_author, _, head = parts[k].partition(", ")
+        authors = [p for p in parts[:k] if p] + [last_author]
+        rest = "; ".join([head] + parts[k + 1:])
     title = rest.split(", ")[0].strip() if rest else item
     return {
         "ref_pos": i,
@@ -385,7 +397,10 @@ def parse_references(cell: Any) -> List[Dict[str, Any]]:
         return []
     if _RECONCILED_REF.match(s):
         out = []
-        for i, item in enumerate(split_list(s), start=1):
+        # A reference ends where the next "refN |" starts: a ";" inside a title
+        # does not cut it.
+        items = [x.strip() for x in _NEXT_RECONCILED.split(s) if x.strip()]
+        for i, item in enumerate(items, start=1):
             if len(item.split(S.REF_FIELD_SEP)) >= 5:
                 out.append(_reconciled(item, i))
             else:

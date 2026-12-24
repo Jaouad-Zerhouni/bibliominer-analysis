@@ -36,7 +36,7 @@ thematic_map_plot(result, labels = 3)
 
 dendrogram_plot(dendrogram)
 
-density_map_plot(density, graph, labels = 15)
+density_map_plot(density, graph, labels = 15, heat = FALSE)
 
 heatmap_plot(
   table,
@@ -63,6 +63,8 @@ minimum height per node.}
 \item{span}{\code{c(first, last)} year of the corpus.}
 
 \item{labels}{How many terms name each cluster, or how many nodes are named.}
+
+\item{heat}{Heat colours (blue, green, yellow, red) instead of one blue hue.}
 
 \item{unit}{Text written after each value of a heatmap.}
 

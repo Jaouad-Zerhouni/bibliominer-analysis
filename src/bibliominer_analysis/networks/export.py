@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import io
 import math
+import re
 from pathlib import Path
 from typing import Any, Dict, Optional, Union
 
@@ -22,6 +23,15 @@ FORMATS = ("graphml", "gexf")
 
 #: GEXF positions: the package's coordinates (about -1..1) scaled to hundreds.
 _GEXF_SCALE = 500.0
+
+
+#: Characters XML 1.0 refuses (control characters other than tab and line
+#: breaks): one in a label would make the whole file unreadable.
+_NOT_XML = re.compile("[\x00-\x08\x0b\x0c\x0e-\x1f\ufffe\uffff]")
+
+
+def _xml_text(value: Any) -> str:
+    return _NOT_XML.sub(" ", str(value))
 
 
 def _scalar(value: Any):
@@ -45,7 +55,7 @@ def _scalar(value: Any):
             return bool(value)
     except ImportError:  # pragma: no cover
         pass
-    return str(value)
+    return _xml_text(value)
 
 
 def _prepared(graph: Dict[str, Any]) -> Dict[str, Any]:
@@ -77,11 +87,11 @@ def to_networkx(graph: Dict[str, Any], directed: Optional[bool] = None):
             v = _scalar(v)
             if v is not None:
                 attrs[k] = v
-        attrs.setdefault("label", str(node.get("id")))
-        G.add_node(str(node["id"]), **attrs)
+        attrs.setdefault("label", _xml_text(node.get("id")))
+        G.add_node(_xml_text(node["id"]), **attrs)
     for edge in graph.get("edges") or []:
         attrs = {k: _scalar(v) for k, v in edge.items() if k not in ("source", "target")}
-        G.add_edge(str(edge["source"]), str(edge["target"]),
+        G.add_edge(_xml_text(edge["source"]), _xml_text(edge["target"]),
                    **{k: v for k, v in attrs.items() if v is not None})
     return G
 
@@ -93,10 +103,10 @@ def _with_viz(G, graph: Dict[str, Any]) -> None:
     from ..figures.palette import categorical
     from matplotlib.colors import to_rgb
     nodes = graph.get("nodes") or []
-    areas = dict(zip((str(n["id"]) for n in nodes), _node_areas(nodes, "weight")))
+    areas = dict(zip((_xml_text(n["id"]) for n in nodes), _node_areas(nodes, "weight")))
     palette = categorical("light")
     for node in nodes:
-        nid = str(node["id"])
+        nid = _xml_text(node["id"])
         viz: Dict[str, Any] = {"size": round(math.sqrt(areas.get(nid, 30.0)), 2)}
         if "x" in node and "y" in node:
             viz["position"] = {"x": float(node["x"]) * _GEXF_SCALE,

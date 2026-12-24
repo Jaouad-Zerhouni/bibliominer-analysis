@@ -22,23 +22,63 @@ import pandas as pd
 from ..io.language import keyword_table
 
 
+#: How a document's links are counted: "full", each pair of its items counts 1;
+#: "fractional", a document with n items gives each pair 1/(n - 1), so every
+#: document weighs 1 per item whatever its number of authors or keywords
+#: (Perianes-Rodriguez, van Eck & Waltman, 2016).
+COUNTING = ("full", "fractional")
+
+
+def _check_counting(counting: str) -> None:
+    if counting not in COUNTING:
+        raise ValueError(f"counting must be one of {', '.join(COUNTING)}")
+
+
 def _pairs_from_groups(groups: Dict[Any, List[str]],
-                       keep: Optional[set] = None) -> Counter:
-    """Counts co-occurrences. `keep` restricts to the retained entities."""
+                       keep: Optional[set] = None,
+                       counting: str = "full"):
+    """Co-occurrences: ``(weights, documents)``, two counters over the pairs.
+    `keep` restricts to the retained entities; `documents`, given in
+    fractional counting only (None otherwise), is the number of documents of
+    each pair and `weights` the fractional weight. A document's n counts all its items, kept or
+    not."""
+    _check_counting(counting)
     pairs: Counter = Counter()
+    docs: Counter = Counter()
     for items in groups.values():
-        uniq = sorted({i for i in items if i and (keep is None or i in keep)})
+        every = {i for i in items if i}
+        uniq = sorted(i for i in every if keep is None or i in keep)
         if len(uniq) < 2:
             continue
-        pairs.update(combinations(uniq, 2))
-    return pairs
+        found = list(combinations(uniq, 2))
+        docs.update(found)
+        if counting == "fractional":
+            share = 1.0 / (len(every) - 1)
+            for pair in found:
+                pairs[pair] += share
+        else:
+            pairs.update(found)
+    return pairs, (docs if counting == "fractional" else None)
+
+
+def _weight(w: float):
+    """An integer stays one; a fractional weight keeps six significant digits."""
+    return int(w) if float(w).is_integer() else float(f"{w:.6g}")
 
 
 def _to_graph(counts: Counter, pairs: Counter,
-              labels: Dict[str, str], min_weight: int) -> Dict[str, Any]:
-    """Assembles nodes and links, and removes the nodes left without a link."""
-    edges = [{"source": a, "target": b, "weight": int(w)}
-             for (a, b), w in pairs.items() if w >= min_weight]
+              labels: Dict[str, str], min_weight: int,
+              documents: Optional[Counter] = None) -> Dict[str, Any]:
+    """Assembles nodes and links, and removes the nodes left without a link.
+    `documents`: the documents of each pair; `min_weight` is then a number of
+    documents and the link carries it beside its (fractional) weight."""
+    if documents is None:
+        edges = [{"source": a, "target": b, "weight": _weight(w)}
+                 for (a, b), w in pairs.items() if w >= min_weight]
+    else:
+        edges = [{"source": a, "target": b, "weight": _weight(w),
+                  "documents": int(documents[(a, b)])}
+                 for (a, b), w in pairs.items() if documents[(a, b)] >= min_weight]
 
     linked = {e["source"] for e in edges} | {e["target"] for e in edges}
     degree: Counter = Counter()
@@ -49,7 +89,7 @@ def _to_graph(counts: Counter, pairs: Counter,
     nodes = [{"id": k,
               "label": labels.get(k, k),
               "occurrences": int(counts[k]),
-              "degree": int(degree[k])}
+              "degree": _weight(degree[k])}
              for k in counts if k in linked]
     # Complete order, ties broken by id: it decides drawing and labels.
     nodes.sort(key=lambda n: (-n["occurrences"], str(n["id"])))
@@ -90,7 +130,8 @@ def ref_keys(refs: pd.DataFrame) -> pd.Series:
     return key.astype(object).where(key.notna(), None)
 
 
-def co_citation(corpus, top_n: int = 50, min_weight: int = 2) -> Dict[str, Any]:
+def co_citation(corpus, top_n: int = 50, min_weight: int = 2,
+                counting: str = "full") -> Dict[str, Any]:
     """Co-citation network: two references cited by the same documents."""
     refs = corpus.references
     if refs.empty:
@@ -116,16 +157,35 @@ def co_citation(corpus, top_n: int = 50, min_weight: int = 2) -> Dict[str, Any]:
         y = int(year.iat[0]) if not year.empty else None
         labels[key] = "%s%s · %s" % (first + " " if first else "",
                                      "(%d)" % y if y else "", name[:70])
+    labels = _distinct_years(labels)
 
-    groups = r[r["key"].isin(keep)].groupby("eid")["key"].apply(list).to_dict()
-    pairs = _pairs_from_groups(groups, keep)
-    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+    groups = r.groupby("eid")["key"].apply(list).to_dict()
+    pairs, docs = _pairs_from_groups(groups, keep, counting)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight, docs)
+
+
+def _distinct_years(labels: Dict[str, str]) -> Dict[str, str]:
+    """Two references of one author and year told apart on the map:
+    "Batarseh (2023a)", "Batarseh (2023b)", in title order."""
+    by_head: Dict[str, List[str]] = {}
+    for key, label in labels.items():
+        head, _, _ = label.partition(" · ")
+        if re.search(r"\(\d{4}\)$", head):
+            by_head.setdefault(head, []).append(key)
+    out = dict(labels)
+    for head, keys in by_head.items():
+        if len(keys) < 2:
+            continue
+        for i, key in enumerate(sorted(keys, key=lambda k: (labels[k], k))):
+            letter = chr(97 + min(i, 25))
+            out[key] = head[:-1] + letter + ")" + labels[key][len(head):]
+    return out
 
 
 # Co-word
 
 def co_word(corpus, top_n: int = 50, min_weight: int = 2,
-            kind: str = "author") -> Dict[str, Any]:
+            kind: str = "author", counting: str = "full") -> Dict[str, Any]:
     """Keyword co-occurrence network, the thematic structure."""
     k = keyword_table(corpus.keywords, kind)
     k = k[k["keyword"].notna()]
@@ -142,14 +202,15 @@ def co_word(corpus, top_n: int = 50, min_weight: int = 2,
               .groupby("norm")["keyword"]
               .agg(lambda s: s.mode().iat[0]).to_dict())
 
-    groups = k[k["norm"].isin(keep)].groupby("eid")["norm"].apply(list).to_dict()
-    pairs = _pairs_from_groups(groups, keep)
-    return _to_graph(Counter({w: counts[w] for w in keep}), pairs, labels, min_weight)
+    groups = k.groupby("eid")["norm"].apply(list).to_dict()
+    pairs, docs = _pairs_from_groups(groups, keep, counting)
+    return _to_graph(Counter({w: counts[w] for w in keep}), pairs, labels, min_weight, docs)
 
 
 # Co-authorship
 
-def co_authorship(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any]:
+def co_authorship(corpus, top_n: int = 50, min_weight: int = 1,
+                  counting: str = "full") -> Dict[str, Any]:
     """Collaboration network: two authors signing the same documents.
     `min_weight` is 1 by default: one co-signature is a collaboration.
     """
@@ -167,13 +228,13 @@ def co_authorship(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any
     named = person_labels(a)
     labels = {k: named[k] for k in keep}
 
-    groups = a[a["key"].isin(keep)].groupby("eid")["key"].apply(list).to_dict()
-    pairs = _pairs_from_groups(groups, keep)
-    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+    groups = a.groupby("eid")["key"].apply(list).to_dict()
+    pairs, docs = _pairs_from_groups(groups, keep, counting)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight, docs)
 
 
 def co_institution(corpus, top_n: int = 50, min_weight: int = 1,
-                   level: str = "parent") -> Dict[str, Any]:
+                   level: str = "parent", counting: str = "full") -> Dict[str, Any]:
     """Collaboration between organisations on the same document. `level`:
     "parent" (institutions) or "subparent" (internal units, which shows two teams
     of one university working together). "Independent researcher" is left out.
@@ -189,12 +250,13 @@ def co_institution(corpus, top_n: int = 50, min_weight: int = 1,
     keep = {k for k, _ in top_by_count(counts, top_n)}
     labels = {k: k for k in keep}
 
-    groups = aff[aff["org"].isin(keep)].groupby("eid")["org"].apply(list).to_dict()
-    pairs = _pairs_from_groups(groups, keep)
-    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+    groups = aff.groupby("eid")["org"].apply(list).to_dict()
+    pairs, docs = _pairs_from_groups(groups, keep, counting)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight, docs)
 
 
-def co_country(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any]:
+def co_country(corpus, top_n: int = 50, min_weight: int = 1,
+               counting: str = "full") -> Dict[str, Any]:
     """Collaboration between countries signing the same document."""
     aff = corpus.affiliations
     aff = aff[aff["country"].notna() & (aff["country"].map(str).str.strip() != "")]
@@ -206,9 +268,9 @@ def co_country(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any]:
     keep = {k for k, _ in top_by_count(counts, top_n)}
     labels = {k: k for k in keep}
 
-    groups = aff[aff["country"].isin(keep)].groupby("eid")["country"].apply(list).to_dict()
-    pairs = _pairs_from_groups(groups, keep)
-    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+    groups = aff.groupby("eid")["country"].apply(list).to_dict()
+    pairs, docs = _pairs_from_groups(groups, keep, counting)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight, docs)
 
 
 #: How the documents of a coupling network are chosen.
@@ -308,14 +370,24 @@ def _first_cited_author(value: Any) -> Optional[str]:
     """
     if not isinstance(value, str) or not value.strip():
         return None
-    first = re.split(r"[;,]", value.strip())[0].strip()
-    # "Park T." and "Park, T." join: the surname, with the initial when there is one.
+    pieces = re.split(r"[;,]", value.strip())
+    first = pieces[0].strip()
+    # "Park, T." is "Park T.": initials after the comma belong to the surname.
+    if len(pieces) > 1 and _INITIALS.fullmatch(pieces[1].strip()) \
+            and not _INITIALS.search(first.split(" ")[-1] if " " in first else ""):
+        first = first + " " + pieces[1].strip()
     first = re.sub(r"\s+", " ", first)
+    # "Park T. J." and "Park T.J." join.
+    first = re.sub(r"(?<=\.)\s+(?=[A-Z][a-z]?\.)", "", first)
     return first.lower() if len(first) >= 2 else None
 
 
+#: Initials as a reference writes them: "T.", "T.J.", "T. J.", "J.-P.".
+_INITIALS = re.compile(r"(?:[A-Z][a-z]?\.[\s-]*)+")
+
+
 def co_citation_authors(corpus, top_n: int = 50,
-                        min_weight: int = 2) -> Dict[str, Any]:
+                        min_weight: int = 2, counting: str = "full") -> Dict[str, Any]:
     """Author co-citation: two authors cited by the same documents."""
     refs = corpus.references
     if refs.empty:
@@ -338,9 +410,9 @@ def co_citation_authors(corpus, top_n: int = 50,
             lambda s: re.split(r"[;,]", s.strip())[0].strip())
         labels[key] = raw.mode().iat[0] if not raw.empty else key
 
-    groups = r[r["key"].isin(keep)].groupby("eid")["key"].apply(list).to_dict()
-    pairs = _pairs_from_groups(groups, keep)
-    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight)
+    groups = r.groupby("eid")["key"].apply(list).to_dict()
+    pairs, docs = _pairs_from_groups(groups, keep, counting)
+    return _to_graph(Counter({k: counts[k] for k in keep}), pairs, labels, min_weight, docs)
 
 
 # Countries, for the map
@@ -387,7 +459,8 @@ def country_map(corpus) -> pd.DataFrame:
     return g.sort_values("documents", ascending=False, kind="stable").reset_index(drop=True)
 
 
-def co_city(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any]:
+def co_city(corpus, top_n: int = 50, min_weight: int = 1,
+            counting: str = "full") -> Dict[str, Any]:
     """Collaboration between cities on the same document. Each link carries a
     ``scope``: "national" when the two cities share the country,
     "international" otherwise.
@@ -411,9 +484,9 @@ def co_city(corpus, top_n: int = 50, min_weight: int = 1) -> Dict[str, Any]:
     keep = {c for c, _ in top_by_count(counts, top_n)}
     labels = {c: c for c in keep}
 
-    groups = a[a["city"].isin(keep)].groupby("eid")["city"].apply(list).to_dict()
-    pairs = _pairs_from_groups(groups, keep)
-    graph = _to_graph(Counter({c: counts[c] for c in keep}), pairs, labels, min_weight)
+    groups = a.groupby("eid")["city"].apply(list).to_dict()
+    pairs, docs = _pairs_from_groups(groups, keep, counting)
+    graph = _to_graph(Counter({c: counts[c] for c in keep}), pairs, labels, min_weight, docs)
 
     for edge in graph["edges"]:
         ca, cb = country_of.get(edge["source"]), country_of.get(edge["target"])

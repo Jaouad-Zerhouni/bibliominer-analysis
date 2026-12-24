@@ -6,6 +6,7 @@ colour-blind separation): change both together.
 from __future__ import annotations
 
 import contextlib as _contextlib
+import functools as _functools
 import contextvars as _contextvars
 from typing import Any, Dict, List, Optional
 
@@ -171,6 +172,33 @@ RENDER_RC = {
     "svg.hashsalt": "bibliominer-analysis",
 }
 
+# Faces for the scripts the Latin ones lack (Chinese, Japanese, Korean, Arabic,
+# Devanagari, Thai), on Windows, macOS and Linux. matplotlib takes each glyph
+# from the first face of the list that has it, so a Chinese institution is
+# written instead of drawn as boxes.
+_OTHER_SCRIPTS = ["Microsoft YaHei", "PingFang SC", "Hiragino Sans GB", "Noto Sans CJK SC",
+                  "WenQuanYi Zen Hei", "Malgun Gothic", "Noto Sans CJK KR", "Segoe UI",
+                  "Noto Sans Arabic", "Nirmala UI", "Noto Sans Devanagari", "Leelawadee UI",
+                  "Noto Sans Thai"]
+_RC_WITH_SCRIPTS: Optional[Dict[str, Any]] = None
+
+
+def render_rc() -> Dict[str, Any]:
+    """`RENDER_RC`, its font list followed by the faces of other scripts,
+    only those installed: matplotlib warns for every missing one."""
+    global _RC_WITH_SCRIPTS
+    if _RC_WITH_SCRIPTS is None:
+        from matplotlib import font_manager
+        installed = {f.name for f in font_manager.fontManager.ttflist}
+        stack = [f for f in RENDER_RC["font.sans-serif"] + _OTHER_SCRIPTS
+                 if f in installed or f == "DejaVu Sans"]
+        _RC_WITH_SCRIPTS = dict(RENDER_RC)
+        # Named one by one: through the generic "sans-serif", matplotlib keeps
+        # the first face only and falls back to none.
+        _RC_WITH_SCRIPTS["font.sans-serif"] = stack
+        _RC_WITH_SCRIPTS["font.family"] = stack
+    return _RC_WITH_SCRIPTS
+
 #: No date or software version in the files, so the same data give the same bytes in every
 #: format (matplotlib writes no JPEG metadata).
 NO_TIMESTAMP = {
@@ -186,3 +214,15 @@ def no_timestamp(fmt: str) -> dict:
     """
     meta = NO_TIMESTAMP.get(fmt)
     return {"metadata": meta} if meta else {}
+
+
+def in_render_rc(func):
+    """Draws the whole figure under `render_rc`, then restores the session's
+    settings: a text takes its font list when it is created, not when it is
+    saved."""
+    @_functools.wraps(func)
+    def wrapper(*args, **kwargs):
+        import matplotlib
+        with matplotlib.rc_context(render_rc()):
+            return func(*args, **kwargs)
+    return wrapper

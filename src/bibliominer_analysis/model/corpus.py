@@ -215,7 +215,8 @@ class Corpus:
                exclude: Optional[Dict[str, Any]] = None,
                cities: Optional[Iterable[str]] = None,
                funded: Optional[bool] = None,
-               collaboration: Optional[Union[str, Iterable[str]]] = None) -> "Corpus":
+               collaboration: Optional[Union[str, Iterable[str]]] = None,
+               actors_only: bool = False) -> "Corpus":
         """Returns a new restricted corpus; the original is not modified. The
         interface's filter bar calls it, and every indicator is then recomputed on
         the new corpus.
@@ -266,6 +267,17 @@ class Corpus:
         author), "national" (several authors, at most one country) and
         "international" (two countries or more), see
         `metrics.collaboration.collaboration_kinds`.
+
+        `actors_only`: with `countries`, `cities` or `institutions`, the
+        documents are kept as above, and in them only the affiliations matching
+        these filters and the authors who sign from them. The rankings,
+        profiles and networks of authors, institutions, cities and countries
+        then show these actors alone ("the authors working in Spain"); team
+        sizes and collaboration count them alone too. Without one of these three
+        filters it changes nothing::
+
+            >>> spain = corpus.filter(countries="Spain", actors_only=True)
+            >>> spain.top_authors()
 
         `exclude`: the documents to leave out, with the same names and rules as
         above (``{"countries": ["China"], "keywords": ["review"]}``): a document
@@ -368,6 +380,8 @@ class Corpus:
         for name in R.TABLE_NAMES[1:]:
             t = getattr(self, name)
             tables[name] = t[t["eid"].isin(eids)].reset_index(drop=True)
+        if actors_only and (countries or cities or institutions):
+            _keep_matching_actors(tables, countries, cities, institutions)
         # The spellings stay those of the whole corpus: unified once, at loading.
         return Corpus(tables, source_path=self.source_path, _prepared=True)
 
@@ -556,11 +570,13 @@ class Corpus:
         return cmp.cross_table(self, rows, columns, n_rows, n_columns)
 
     def specialization(self, rows: str = "countries", columns: str = "keywords",
-                       n_rows: int = 10, n_columns: int = 10) -> pd.DataFrame:
+                       n_rows: int = 10, n_columns: int = 10,
+                       min_documents: int = 1) -> pd.DataFrame:
         """Activity index and relative specialisation index (RSI) of each
         country or institution in each theme: AI = 1 (RSI = 0) is the
-        corpus's own weight."""
-        return cmp.specialization(self, rows, columns, n_rows, n_columns)
+        corpus's own weight. A row needs `min_documents` documents: with one or
+        two, every theme it lacks reads -1."""
+        return cmp.specialization(self, rows, columns, n_rows, n_columns, min_documents)
 
     def collaboration_matrix(self, unit: str = "countries", n: int = 15) -> pd.DataFrame:
         """Documents co-signed by two countries or institutions, grouped by community."""
@@ -641,7 +657,19 @@ class Corpus:
         return lw.lotka(self)
 
     def bradford(self, zones: int = 3) -> Dict[str, Any]:
-        """Scattering of sources into Bradford zones (core of the field)."""
+        """Which journals form the core of the field (Bradford's law).
+
+        The sources are ranked by documents and cut into ``zones`` groups that each hold
+        about the same number of documents: zone 1 is the few journals that publish a third
+        of the corpus, zone 3 the many that publish one paper each. Returns
+        ``{"table": one row per source with its zone, "zones": sources and documents per
+        zone, "multiplier": float}``; under the law, each zone needs about ``multiplier``
+        times the sources of the zone before it.
+
+        >>> b = corpus.bradford()
+        >>> b["zones"]                                   # the core: zone 1
+        >>> b["table"].query("zone == 1")["source"]      # its journals
+        """
         return lw.bradford(self, zones)
 
     def zipf(self, n: Optional[int] = 100, kind: str = "author") -> Dict[str, Any]:
@@ -1292,26 +1320,29 @@ class Corpus:
                 select: str = "citations",
                 exclude_reviews: bool = False,
                 algorithm: str = "louvain",
-                overlay_score: str = "year") -> Dict[str, Any]:
+                overlay_score: str = "year",
+                counting: str = "full") -> Dict[str, Any]:
         """The "Network lab" network, measured: `unit` among authors, keywords,
         institutions, countries, references, cited-authors, coupling;
         `normalization` among none, association, jaccard, salton, inclusion,
         equivalence. `exclude`: keywords left out (see `without_keywords`);
         `select`, `exclude_reviews`: which documents a coupling network keeps
         (see `bibliographic_coupling`); `algorithm`: the community detection
-        (see `network_metrics`)."""
+        (see `network_metrics`); `counting`: "full" or "fractional" (a document
+        with n items gives each pair 1/(n - 1)), not for coupling."""
         return vw.network(self, unit, top_n, min_weight, normalization, overlay,
                           kind, level, resolution, exclude, select, exclude_reviews,
-                          algorithm, overlay_score)
+                          algorithm, overlay_score, counting)
 
     def density_map(self, unit: str = "keywords", top_n: int = 50, min_weight: int = 1,
                     size: int = 48, kind: str = "author",
                     level: str = "parent",
                     exclude: Optional[Iterable[str]] = None,
-                    layout: str = "mds") -> Dict[str, Any]:
-        """The density map of a "Network lab" network, on its `layout` placement."""
+                    layout: str = "mds", counting: str = "full") -> Dict[str, Any]:
+        """The density map of a "Network lab" network, on its `layout` placement;
+        `counting` as in `network`."""
         return vw.density_map(self, unit, top_n, min_weight, size, kind, level, exclude,
-                              layout)
+                              layout, counting)
 
     @staticmethod
     def write_network(graph: Dict[str, Any], path: Any, fmt: Optional[str] = None,
@@ -1327,14 +1358,15 @@ class Corpus:
                        kind: str = "author", level: str = "parent",
                        resolution: float = 1.0,
                        exclude: Optional[Iterable[str]] = None,
-                       fmt: Optional[str] = None) -> bytes:
+                       fmt: Optional[str] = None, counting: str = "full") -> bytes:
         """The "Network lab" network (same options as `network`) written as
         GraphML or GEXF, with the positions of the package's map::
 
             >>> corpus.export_network("co_word.gexf", "keywords", exclude=["PCM"])
         """
         graph = self.network(unit, top_n, min_weight, normalization, kind=kind,
-                             level=level, resolution=resolution, exclude=exclude)
+                             level=level, resolution=resolution, exclude=exclude,
+                             counting=counting)
         return self.write_network(graph, path, fmt=fmt)
 
     def term_network(self, field: str = "abstract", ngram: int = 2, top_n: int = 40,
@@ -1402,3 +1434,27 @@ class Corpus:
         from ..figures.catalog import figure_bytes
         return figure_bytes(self, name, fmt=fmt, path=path, dpi=dpi, style=style,
                             width=width, **options)
+
+
+def _keep_matching_actors(tables: Dict[str, pd.DataFrame], countries, cities,
+                          institutions) -> None:
+    """`filter(actors_only=True)`: in `tables`, only the affiliations matching every
+    one of `countries`, `cities` and `institutions` given, the author links to them,
+    and the authors who sign from at least one of them."""
+    aff = tables["affiliations"]
+    hit = pd.Series(True, index=aff.index)
+    if countries:
+        hit &= aff["country"].isin(_values(countries))
+    if cities:
+        hit &= aff["city"].isin(_values(cities))
+    if institutions:
+        from ..metrics.topics import institution_rows
+        hit &= institution_rows(aff, institutions)
+    kept = aff[hit].reset_index(drop=True)
+    keys = kept[["eid", "aff_pos"]].drop_duplicates()
+    links = tables["author_affiliations"].merge(keys, on=["eid", "aff_pos"], how="inner")
+    signers = links[["eid", "position"]].drop_duplicates()
+    tables["affiliations"] = kept
+    tables["author_affiliations"] = links.reset_index(drop=True)
+    tables["authors"] = tables["authors"].merge(signers, on=["eid", "position"],
+                                                how="inner").reset_index(drop=True)

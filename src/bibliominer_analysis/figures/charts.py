@@ -14,7 +14,7 @@ from typing import Any, Dict, List, Optional, Sequence, Tuple
 
 import pandas as pd
 
-from .palette import (DIVERGING, RENDER_RC, SEQUENTIAL_BLUE, box_label, categorical,
+from .palette import (DIVERGING, SEQUENTIAL_BLUE, box_label, categorical, in_render_rc, render_rc,
                       fitted_size, no_timestamp, short_text, tick_label)
 
 _INK = "#3b3f45"
@@ -33,7 +33,7 @@ def _bytes(plt, fig, fmt: str) -> bytes:
     """The figure's bytes, the same on every export: no date (`no_timestamp`)
     and SVG identifiers drawn from the fixed seed of `RENDER_RC`."""
     buf = io.BytesIO()
-    with plt.rc_context({"svg.hashsalt": RENDER_RC["svg.hashsalt"]}):
+    with plt.rc_context(render_rc()):
         fig.savefig(buf, format=fmt, bbox_inches="tight", facecolor="white",
                     **no_timestamp(fmt))
     plt.close(fig)
@@ -88,6 +88,7 @@ def _squarify(values: Sequence[float]) -> List[Tuple[float, float, float, float]
     return out
 
 
+@in_render_rc
 def render_treemap(table: pd.DataFrame, label: str = "keyword", value: str = "documents",
                    n: int = 60, fmt: str = "png", dpi: int = 200) -> bytes:
     """Treemap of a ranking (keywords by default): the area is the value."""
@@ -114,6 +115,7 @@ def render_treemap(table: pd.DataFrame, label: str = "keyword", value: str = "do
 
 # Word cloud
 
+@in_render_rc
 def render_word_cloud(table: pd.DataFrame, label: str = "keyword", value: str = "documents",
                       n: int = 70, fmt: str = "png", dpi: int = 200) -> bytes:
     """Word cloud: the most frequent word in the centre, then in a spiral,
@@ -156,7 +158,8 @@ def render_word_cloud(table: pd.DataFrame, label: str = "keyword", value: str = 
 # Sankey
 
 def _sankey(ax, columns: List[List[str]], links: List[Tuple[str, str, float]],
-            titles: List[str], weight: Optional[Dict[str, float]] = None) -> None:
+            titles: List[str], weight: Optional[Dict[str, float]] = None,
+            empty_note: Optional[str] = None) -> None:
     from matplotlib.path import Path as MPath
     from matplotlib.patches import PathPatch, Rectangle
     out_w: Dict[str, float] = {}
@@ -217,6 +220,9 @@ def _sankey(ax, columns: List[List[str]], links: List[Tuple[str, str, float]],
     for ci, title in enumerate(titles):
         ax.text(ci + width / 2, 1.04, title, ha="center", fontsize=9, weight="bold",
                 color=_INK)
+        if empty_note and ci < len(columns) and not columns[ci]:
+            ax.text(ci + width / 2, 0.99, empty_note, ha="center", va="top", fontsize=7.5,
+                    style="italic", color="#6b6f76", linespacing=1.2)
     ax.set_xlim(-0.6, last + 0.6)
     # When the height cap leaves the lower part empty, the figure loses that part
     # instead of showing a blank band.
@@ -231,6 +237,7 @@ def _sankey(ax, columns: List[List[str]], links: List[Tuple[str, str, float]],
     _bare(ax)
 
 
+@in_render_rc
 def render_three_fields(links: pd.DataFrame,
                         titles: Sequence[str] = ("Authors", "Keywords", "Sources"),
                         fmt: str = "png", dpi: int = 200) -> bytes:
@@ -251,6 +258,7 @@ def render_three_fields(links: pd.DataFrame,
     return _bytes(plt, fig, fmt)
 
 
+@in_render_rc
 def render_thematic_evolution(evolution: Dict[str, Any], fmt: str = "png",
                               dpi: int = 200) -> bytes:
     """Thematic evolution, from the result of `Corpus.thematic_evolution`.
@@ -262,12 +270,14 @@ def render_thematic_evolution(evolution: Dict[str, Any], fmt: str = "png",
     columns = [list(nodes[nodes["period"] == p]["name"]) for p in periods]
     flows = [(f["source"], f["target"], f["value"]) for f in evolution.get("flows", [])]
     plt, fig, ax = _figure(11, 7, dpi)
-    _sankey(ax, columns, flows, periods, dict(zip(nodes["name"], nodes["occurrences"])))
+    _sankey(ax, columns, flows, periods, dict(zip(nodes["name"], nodes["occurrences"])),
+            empty_note="No theme:\ntoo few keywords\nshared by two\ndocuments")
     return _bytes(plt, fig, fmt)
 
 
 # Topics over time
 
+@in_render_rc
 def render_trend_topics(table: pd.DataFrame, label: str = "keyword", fmt: str = "png",
                         dpi: int = 200) -> bytes:
     """Topics over time, from `Corpus.trend_topics` (or `text_trend`, with
@@ -316,6 +326,7 @@ def render_trend_topics(table: pd.DataFrame, label: str = "keyword", fmt: str = 
 
 # Bursts
 
+@in_render_rc
 def render_bursts(table: pd.DataFrame, span: Tuple[int, int], fmt: str = "png",
                   dpi: int = 200) -> bytes:
     """The strongest bursts, from `Corpus.bursts`: one row per burst, a thin
@@ -330,31 +341,32 @@ def render_bursts(table: pd.DataFrame, span: Tuple[int, int], fmt: str = "png",
     skin = chrome("light")
     hue = categorical("light")[7]
     lo, hi = int(span[0]), int(span[1])
-    plt, fig, ax = _figure(9.6, max(3.0, 0.3 * len(t) + 1.4), dpi)
+    plt, fig, ax = _figure(7.2, max(3.0, 0.32 * len(t) + 1.4), dpi)
     rows = list(range(len(t)))
     ax.hlines(rows, lo - 0.45, hi + 0.45, color=skin["grid"], linewidth=3, zorder=1)
     ax.hlines(rows, t["start"] - 0.45, t["end"] + 0.45, color=hue, linewidth=6, zorder=2)
     for y, (strength, a, b) in enumerate(zip(t["strength"], t["start"], t["end"])):
         years = f"{a}" if a == b else f"{a}–{b}"
         ax.annotate(f"{strength:.2f}   {years}", (hi + 0.45, y), xytext=(10, 0),
-                    textcoords="offset points", va="center", fontsize=7.5,
+                    textcoords="offset points", va="center", fontsize=8.5,
                     color=skin["text_secondary"])
     ax.set_yticks(rows)
-    ax.set_yticklabels([tick_label(v, 48, 2) for v in t["term"]], fontsize=8)
+    ax.set_yticklabels([tick_label(v, 40, 2) for v in t["term"]], fontsize=9)
     ax.invert_yaxis()
     ax.set_xlim(lo - 1, hi + 1)
     ax.xaxis.set_major_locator(MaxNLocator(integer=True))
-    ax.set_xlabel("Year (thick bar: burst; numbers: strength, burst years)", fontsize=8.5,
+    ax.set_xlabel("Year (thick bar: burst; numbers: strength, burst years)", fontsize=9.5,
                   color=skin["text_secondary"])
     for side in ("top", "right", "left"):
         ax.spines[side].set_visible(False)
     ax.spines["bottom"].set_color(skin["axis"])
-    ax.tick_params(colors=skin["text_secondary"], labelsize=8, left=False)
+    ax.tick_params(colors=skin["text_secondary"], labelsize=9, left=False)
     return _bytes(plt, fig, fmt)
 
 
 # PRISMA
 
+@in_render_rc
 def render_prisma(flow: Dict[str, Any], fmt: str = "png", dpi: int = 200) -> bytes:
     """The PRISMA 2020 flow diagram, from `Corpus.prisma`: the main boxes in
     one column (identified, screened, assessed, included), the removals and
@@ -445,28 +457,42 @@ _QUADRANTS = {
 }
 
 
-def _free_label(fig, ax, renderer, kept, x, y, lines: List[str], radius_pt: float):
+def _box_hits_disc(box, disc) -> bool:
+    """Whether a display box covers a disc (centre x, centre y, radius, in pixels)."""
+    cx, cy, r = disc
+    nx = min(max(cx, box.x0), box.x1)
+    ny = min(max(cy, box.y0), box.y1)
+    return (nx - cx) ** 2 + (ny - cy) ** 2 < r * r
+
+
+def _free_label(fig, ax, renderer, kept, x, y, lines: List[str], radius_pt: float,
+                others: Optional[List[Tuple[float, float, float]]] = None):
     """A cluster's label, as many of its terms as fit without covering
-    another label: first in the bubble, then above, below, beside it."""
+    another label: first in the bubble, then above, below, beside it. A place
+    that also keeps clear of the other bubbles (`others`, display discs) is
+    preferred; only when none exists may the label lie over one."""
     offsets = [(0, 0), (0, radius_pt + 4), (0, -radius_pt - 4),
                (radius_pt + 4, 0), (-radius_pt - 4, 0)]
-    for count in range(len(lines), 0, -1):
-        text_lines = lines[:count]
-        for dx, dy in offsets:
-            va = "center" if dy == 0 else ("bottom" if dy > 0 else "top")
-            ha = "center" if dx == 0 else ("left" if dx > 0 else "right")
-            text = ax.annotate("\n".join(text_lines), (x, y), xytext=(dx, dy),
-                               textcoords="offset points", ha=ha, va=va, fontsize=7,
-                               color=_INK, zorder=5, linespacing=1.15)
-            box = text.get_window_extent(renderer=renderer).expanded(1.04, 1.1)
-            if any(box.overlaps(other) for other in kept):
-                text.remove()
-                continue
-            kept.append(box)
-            return text
+    for avoid_bubbles in ((True, False) if others else (False,)):
+        for count in range(len(lines), 0, -1):
+            text_lines = lines[:count]
+            for dx, dy in offsets:
+                va = "center" if dy == 0 else ("bottom" if dy > 0 else "top")
+                ha = "center" if dx == 0 else ("left" if dx > 0 else "right")
+                text = ax.annotate("\n".join(text_lines), (x, y), xytext=(dx, dy),
+                                   textcoords="offset points", ha=ha, va=va, fontsize=7,
+                                   color=_INK, zorder=5, linespacing=1.15)
+                box = text.get_window_extent(renderer=renderer).expanded(1.04, 1.1)
+                if any(box.overlaps(other) for other in kept) or (
+                        avoid_bubbles and any(_box_hits_disc(box, d) for d in others)):
+                    text.remove()
+                    continue
+                kept.append(box)
+                return text
     return None
 
 
+@in_render_rc
 def render_thematic_map(result: Dict[str, Any], labels: int = 3, fmt: str = "png",
                         dpi: int = 200) -> bytes:
     """Callon's strategic map, from `Corpus.thematic_map`.
@@ -530,10 +556,16 @@ def render_thematic_map(result: Dict[str, Any], labels: int = 3, fmt: str = "png
                        fontweight="bold", color=skin["text_secondary"], zorder=2)
         kept.append(text.get_window_extent(renderer=renderer).expanded(1.02, 1.1))
 
+    # Every bubble as a disc on the screen, for the labels to keep clear of.
+    px = fig.dpi / 72.0
+    discs = [(*ax.transData.transform((xs[j], ys[j])), (sizes[j] ** 0.5) / 2 * px)
+             for j in range(len(t))]
     for i in order:                          # the largest first: named first
         terms = [s.strip() for s in str(t.loc[i, "terms"]).split(",") if s.strip()]
         terms = [short_text(s, 26) for s in (terms or [str(t.loc[i, "label"])])[:max(1, labels)]]
-        _free_label(fig, ax, renderer, kept, xs[i], ys[i], terms, (sizes[i] ** 0.5) / 2)
+        others = [discs[j] for j in range(len(t)) if j != i]
+        _free_label(fig, ax, renderer, kept, xs[i], ys[i], terms, (sizes[i] ** 0.5) / 2,
+                    others)
 
     from matplotlib.lines import Line2D
     counts = t["quadrant"].value_counts()
@@ -555,6 +587,7 @@ def render_thematic_map(result: Dict[str, Any], labels: int = 3, fmt: str = "png
 
 # Dendrogram
 
+@in_render_rc
 def render_dendrogram(dendrogram: Dict[str, Any], fmt: str = "png", dpi: int = 200) -> bytes:
     """Keyword dendrogram, from `Corpus.topic_dendrogram`."""
     tree = dendrogram.get("tree")
@@ -588,11 +621,19 @@ def render_dendrogram(dendrogram: Dict[str, Any], fmt: str = "png", dpi: int = 2
 
 # Density map
 
+# Heat colours, the interface's: lightness rises from blue to yellow, so the
+# order still reads without the hue.
+HEAT = ["#253494", "#2c7fb8", "#41b6c4", "#7fcdbb", "#c7e9b4", "#ffffcc", "#fed976",
+        "#fd8d3c", "#e31a1c"]
+
+
+@in_render_rc
 def render_density_map(density: Dict[str, Any], graph: Dict[str, Any], labels: int = 15,
-                       fmt: str = "png", dpi: int = 200) -> bytes:
+                       fmt: str = "png", dpi: int = 200, heat: bool = False) -> bytes:
     """Density map, from `Corpus.network_density`; ``graph`` must carry the
     positions (`Corpus.attach_layout`) to write the main terms in their
-    place."""
+    place. One blue hue, light to dark, by default; ``heat`` for the heat
+    colours of the interface."""
     import numpy as np
     xs, ys = density["x"], density["y"]
     if not xs:
@@ -603,9 +644,12 @@ def render_density_map(density: Dict[str, Any], graph: Dict[str, Any], labels: i
     plt, fig, ax = _figure(10, 7, dpi)
     from matplotlib import patheffects
     # Smoothed between the cells: the grid is a sampling of a continuous surface.
-    ax.imshow(grid, origin="lower", cmap="YlOrRd", aspect="equal",
+    from matplotlib.colors import LinearSegmentedColormap
+    cmap = LinearSegmentedColormap.from_list(
+        "bm_density", HEAT if heat else ["#ffffff"] + SEQUENTIAL_BLUE)
+    ax.imshow(grid, origin="lower", cmap=cmap, aspect="equal",
               extent=(xs[0], xs[-1], ys[0], ys[-1]), interpolation="bicubic")
-    # A white outline keeps the labels readable on the dark red centre.
+    # A white outline keeps the labels readable on the dark centre.
     halo = [patheffects.withStroke(linewidth=2.5, foreground="white")]
     for node in sorted(graph.get("nodes", []), key=lambda n: -n.get("occurrences", 0))[:labels]:
         if "x" in node and "y" in node:
@@ -617,6 +661,7 @@ def render_density_map(density: Dict[str, Any], graph: Dict[str, Any], labels: i
 
 # Heatmap
 
+@in_render_rc
 def render_heatmap(table: pd.DataFrame, value: str = "documents", unit: str = "",
                    row: str = "row", column: str = "column", fmt: str = "png",
                    dpi: int = 200, diverging: bool = False) -> bytes:

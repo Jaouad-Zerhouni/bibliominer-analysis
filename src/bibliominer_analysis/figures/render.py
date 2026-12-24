@@ -16,7 +16,7 @@ import matplotlib
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
-from .palette import RENDER_RC, categorical, chrome, fitted_size, no_timestamp
+from .palette import categorical, chrome, fitted_size, no_timestamp, render_rc, tick_label
 
 _SUPPORTED_KINDS = {"bar", "line", "scatter", "area", "lollipop", "pie", "donut"}
 #: Forms with a single series and no axes: the shares of a whole.
@@ -29,8 +29,9 @@ _SUPPORTED_FORMATS = {"png", "jpg", "svg", "pdf"}
 # matplotlib knows "jpeg", not "jpg": mapped only when writing.
 _MPL_FORMAT = {"jpg": "jpeg"}
 
-# `family="sans-serif"` resolves through the font list of `RENDER_RC`.
-_FONT_STACK = "sans-serif"
+def _font() -> List[str]:
+    """The font list of `render_rc`, in force while a figure is drawn."""
+    return matplotlib.rcParams["font.family"]
 
 
 class FigureError(ValueError):
@@ -97,7 +98,7 @@ def render_figure(spec: FigureSpec, fmt: str = "png") -> bytes:
     if spec.palette not in _PALETTES:
         raise FigureError(f"Unknown palette '{spec.palette}'.")
 
-    with matplotlib.rc_context(RENDER_RC):
+    with matplotlib.rc_context(render_rc()):
         return _render(spec, fmt)
 
 
@@ -107,7 +108,8 @@ def _render(spec: FigureSpec, fmt: str) -> bytes:
 
     # `constrained_layout`, not `tight_layout`, which cuts long axis names. A `Figure`
     # on its Agg canvas, never `pyplot`: no window, no global backend.
-    fig = Figure(figsize=fitted_size(spec.width_in, spec.height_in), dpi=spec.dpi,
+    width, height = fitted_size(spec.width_in, spec.height_in)
+    fig = Figure(figsize=(width, _rows_height(spec, width, height)), dpi=spec.dpi,
                  constrained_layout=True)
     FigureCanvasAgg(fig)
     ax = fig.subplots()
@@ -171,11 +173,11 @@ def _write_title(fig, ax, spec: FigureSpec, c: Dict[str, str]) -> None:
     subtitle = printable(spec.subtitle).strip()
     if title:
         fig.suptitle(title, x=0.01, ha="left", fontsize=13, fontweight="semibold",
-                     color=c["text_primary"], fontfamily=_FONT_STACK)
+                     color=c["text_primary"], fontfamily=_font())
     if subtitle:
         ax._bibliominer_subtitle = ax.set_title(
             subtitle, loc="left", fontsize=9.5, color=c["text_secondary"],
-            fontfamily=_FONT_STACK, pad=10)
+            fontfamily=_font(), pad=10)
 
 
 def _align_heading(fig, ax) -> None:
@@ -192,7 +194,7 @@ def _align_heading(fig, ax) -> None:
 
 def _apply_chrome(ax, spec: FigureSpec, c: Dict[str, str]) -> None:
     """The grid and the axes of the forms that have axes."""
-    font = {"family": _FONT_STACK}
+    font = {"family": _font()}
 
     if spec.x_label:
         ax.set_xlabel(spec.x_label, color=c["text_secondary"], fontsize=10, **font)
@@ -201,7 +203,7 @@ def _apply_chrome(ax, spec: FigureSpec, c: Dict[str, str]) -> None:
 
     ax.tick_params(colors=c["muted"], labelsize=9)
     for label in ax.get_xticklabels() + ax.get_yticklabels():
-        label.set_fontfamily(_FONT_STACK)
+        label.set_fontfamily(_font())
         label.set_color(c["text_secondary"])
 
     # A thin rule, not a full frame.
@@ -251,7 +253,7 @@ def _apply_chrome(ax, spec: FigureSpec, c: Dict[str, str]) -> None:
                if below else {"loc": "upper left", "bbox_to_anchor": (1.0, 1.0)}),
         )
         for text in legend.get_texts():
-            text.set_fontfamily(_FONT_STACK)
+            text.set_fontfamily(_font())
 
 
 #: Maximum length of a name in a legend.
@@ -265,7 +267,6 @@ _MAX_X_TICKS = 25
 def _category_ticks(ax, cats: List[str], width: int = 18) -> None:
     """Categorical ticks of the x axis, thinned out if they are too many to be
     read (the first and the last stay)."""
-    from .palette import tick_label
     step = max(1, -(-len(cats) // _MAX_X_TICKS))
     shown = list(range(0, len(cats), step))
     if shown and shown[-1] != len(cats) - 1 and len(cats) - 1 - shown[-1] >= step / 2:
@@ -305,14 +306,36 @@ def _draw_bars(ax, spec: FigureSpec, colors: List[str]) -> None:
         if spec.value_labels:
             _label_bars(ax, bars, s.values, chrome(spec.mode)["text_secondary"])
 
-    from .palette import tick_label
     if horizontal:
         ax.set_yticks(list(positions))
-        # Three lines when the bars leave room for them, two otherwise.
-        ax.set_yticklabels([tick_label(c, 34, 3 if len(cats) <= 15 else 2) for c in cats])
+        ax.set_yticklabels(_row_labels(cats, ax.figure.get_size_inches()[0]))
         ax.invert_yaxis()  # the first category at the top
     else:
         _category_ticks(ax, cats)
+
+
+# One line of a 9 pt tick label, and the title and value axis around the bars.
+_TICK_LINE_IN = 9 * 1.15 / 72
+_MARGIN_IN = 0.9
+
+
+def _row_labels(cats: List[str], width_in: float) -> List[str]:
+    """The labels of horizontal bars: three lines when the bars leave room
+    for them, two otherwise, narrower in a single journal column so the bars
+    keep half the width."""
+    chars = 34 if width_in >= 5 else 22
+    return [tick_label(c, chars, 3 if len(cats) <= 15 else 2) for c in cats]
+
+
+def _rows_height(spec: FigureSpec, width_in: float, height_in: float) -> float:
+    """The height of horizontal bars, at least what their labels take: the
+    fonts keep their size in points when the figure is drawn narrower, so the
+    height cannot shrink with the width."""
+    cats = spec.categories or []
+    if spec.orientation != "horizontal" or spec.kind not in ("bar", "lollipop") or not cats:
+        return height_in
+    lines = max(label.count("\n") + 1 for label in _row_labels(cats, width_in))
+    return max(height_in, len(cats) * (lines * _TICK_LINE_IN + 0.04) + _MARGIN_IN)
 
 
 def _base_color(spec: FigureSpec, index: int, colors: List[str]) -> str:
@@ -398,7 +421,7 @@ def _fmt(value) -> str:
 
 def _label_bars(ax, bars, values, color: str) -> None:
     ax.bar_label(bars, labels=[_fmt(v) for v in values], padding=3, fontsize=8,
-                 color=color, fontfamily=_FONT_STACK)
+                 color=color, fontfamily=_font())
     # The largest value must not go out of the frame.
     ax.margins(x=0.08, y=0.08)
 
@@ -417,12 +440,11 @@ def _draw_lollipops(ax, spec: FigureSpec, colors: List[str]) -> None:
     color = _bar_colors(spec, s, 0, colors)
     dots = color if isinstance(color, list) else [color] * len(cats)
     positions = list(range(len(cats)))
-    from .palette import tick_label
     if spec.orientation == "horizontal":
         ax.hlines(positions, 0, s.values, color=dots, linewidth=1.6, zorder=2)
         ax.scatter(s.values, positions, color=dots, s=46, zorder=3, label=s.name)
         ax.set_yticks(positions)
-        ax.set_yticklabels([tick_label(c, 34) for c in cats])
+        ax.set_yticklabels(_row_labels(cats, ax.figure.get_size_inches()[0]))
         ax.invert_yaxis()
         if spec.value_labels:
             for y, v in zip(positions, s.values):
@@ -493,7 +515,7 @@ def _draw_parts(ax, spec: FigureSpec, colors: List[str], c: Dict[str, str]) -> N
         text.set_color("#0b0b0b" if 0.299 * r + 0.587 * g + 0.114 * b > 0.62 else "#ffffff")
     if donut:
         ax.text(0, 0, f"{_fmt(total)}\n{s.name or 'total'}", ha="center", va="center",
-                fontsize=10, color=c["text_primary"], fontfamily=_FONT_STACK)
+                fontsize=10, color=c["text_primary"], fontfamily=_font())
     ax.set_aspect("equal")
     from .palette import short_text
     legend = ax.legend(wedges, [f"{short_text(label, _LEGEND_CHARS)} ({size / total:.0%})"
@@ -501,7 +523,7 @@ def _draw_parts(ax, spec: FigureSpec, colors: List[str], c: Dict[str, str]) -> N
                        frameon=False, fontsize=9, labelcolor=c["text_secondary"],
                        loc="center left", bbox_to_anchor=(1.0, 0.5))
     for text in legend.get_texts():
-        text.set_fontfamily(_FONT_STACK)
+        text.set_fontfamily(_font())
 
 
 def _draw_lines(ax, spec: FigureSpec, colors: List[str], fill: bool = False) -> None:

@@ -143,7 +143,7 @@ world_map_plot <- function(values, value_label = "Documents", links = NULL, scal
                    legend.title = ggplot2::element_text(size = 8, colour = "#5f6368"),
                    plot.caption = ggplot2::element_text(size = 7, colour = "#5f6368", hjust = 0))
   missing <- if (length(located$missing)) {
-    paste("Not a recognised country:", paste(py_sort(located$missing), collapse = ", "))
+    missing_label(py_sort(located$missing))
   } else {
     NULL
   }
@@ -243,8 +243,8 @@ world_map_plot <- function(values, value_label = "Documents", links = NULL, scal
   fills <- tint(colour[shown$key])
   others <- ranked[-seq_len(nrow(shown)), ]
   if (nrow(others)) {
-    labels <- c(labels, paste("Other:", paste(sprintf("%s (%s)", others$shown, world_value(others$value)),
-                                             collapse = ", ")))
+    # Counted, not named: named one by one, they took more room than the map. The table lists them.
+    labels <- c(labels, sprintf("Other: %d %s", nrow(others), if (nrow(others) == 1) "country" else "countries"))
     fills <- c(fills, "#c3c7cd")
   }
   labels <- vapply(labels, function(l) paste(strwrap(l, 90), collapse = "\n"), character(1), USE.NAMES = FALSE)
@@ -257,6 +257,13 @@ world_map_plot <- function(values, value_label = "Documents", links = NULL, scal
                                                                ncol = 4, title.position = "top")) +
     ggplot2::theme(legend.position = "bottom") +
     ggplot2::labs(caption = missing)
+}
+
+# The names a map cannot place, the first few of them.
+missing_label <- function(names, shown = 5) {
+  text <- paste("Not a recognised country:", paste(utils::head(names, shown), collapse = ", "))
+  if (length(names) > shown) text <- sprintf("%s and %d more", text, length(names) - shown)
+  text
 }
 
 #' @rdname world_map_plot

@@ -277,6 +277,11 @@ def _dominant(longs: Counter) -> Optional[Tuple[str, int, int]]:
     return long, n_best, total
 
 
+# A keyword cut out of a list ("And Thermo hydraulic performance (THP)"): its leading
+# connective is no part of the concept, and would name a merge after it.
+LEADING_CONNECTIVE = re.compile(r"^(?:(?:and|or|of|the|with|for|in|on|by|to|&)\s+)+", re.I)
+
+
 def _own_long_form(keyword: str, core: str, whole: bool = False) -> Optional[str]:
     """The long form a keyword gives its acronym: "Electrochromic (EC)" ->
     "Electrochromic", "PCM (phase change material)" -> "phase change material";
@@ -290,8 +295,9 @@ def _own_long_form(keyword: str, core: str, whole: bool = False) -> Optional[str
     if _acronym_core(inside) == core:
         found = _long_form(outside, core, single_word=True)
         if found and whole:
-            # A keyword class written before it ("A. Metal-matrix composites").
-            return re.sub(r"^[A-Z]\.\s+", "", outside)
+            # A keyword class written before it ("A. Metal-matrix composites"), a connective
+            # left by the list it was cut from ("And ...").
+            return LEADING_CONNECTIVE.sub("", re.sub(r"^[A-Z]\.\s+", "", outside))
         return found
     if _acronym_core(outside) == core and _long_form(inside, core, single_word=True) == inside:
         return inside

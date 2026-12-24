@@ -1,7 +1,35 @@
 # Changelog
 
-## Unreleased
+## 0.2.2 (2026-12-16)
 
+* Fractional counting (Perianes-Rodriguez, van Eck and Waltman, 2016) in every
+  co-occurrence network: `counting="fractional"` in `network()`,
+  `density_map()` and `export_network()`. A document with n items gives each
+  pair 1/(n-1); `min_weight` still counts documents, and each edge keeps its
+  `documents`. Coupling stays in full counting.
+* `concentration()`: `documents` counts distinct documents; the new
+  `assignments` field is the sum of the entities' counts.
+* Affiliations: a country written in two parts ("Korea, Republic of", "Iran,
+  Islamic Republic of") is read as one country.
+* References: a ";" inside a title no longer splits it into a ghost reference,
+  in raw Scopus strings and in reconciled `ref | ...` lists; a title with no
+  letter is left empty.
+* Co-citation: the cited-author key joins initials ("Park, T." and "Park T."),
+  and two references of one author and year are told apart ("2021a", "2021b").
+* GraphML and GEXF exports drop the control characters XML forbids.
+* Normalised network weights keep six significant digits instead of rounding
+  small association strengths to 0.
+* `specialization()` gains `min_documents`; the specialisation figures refuse a
+  corpus with a single country or institution instead of drawing zeros.
+* `topic_model()` leaves out the words of a text's frame ("chapter",
+  "discuss", "often", ...).
+* Keyword variants: a connective left by a cut list ("And ...") no longer
+  names the merge.
+* Figures: sleeping beauties show coefficients above 0 only; fitted growth
+  curves are not drawn below 0; period and group comparisons name their two
+  bars; the top-cited share and two-bar comparisons label their axes; an empty
+  column of a thematic evolution says why; reference bursts read at journal
+  width; thematic-map labels avoid the other bubbles.
 * `funders()`, `funding_summary()` and their figures no longer fail with pandas 3
   (a funder without acronym read as a missing value).
 

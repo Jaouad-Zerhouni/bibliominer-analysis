@@ -48,7 +48,7 @@ def parse_funders(cell: Any) -> List[Tuple[str, Optional[str]]]:
         head, sep, tail = part.rpartition(",")
         tail = tail.strip()
         if sep and head.strip() and _ACRONYM.match(tail) and \
-                sum(ch.isupper() for ch in tail) >= 2:
+                sum(ch.isupper() or ch.isdigit() for ch in tail) >= 2:   # "H2020"
             part, acronym = head.strip(), tail
         part = _SPACES.sub(" ", part).strip(" ,.")
         if not part or part.isdigit():

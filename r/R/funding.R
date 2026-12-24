@@ -23,7 +23,7 @@ parse_funders <- function(cell) {
       head <- py_strip(substr(part, 1L, at - 1L))
       tail <- py_strip(substr(part, at + 1L, nchar(part)))
       if (nzchar(head) && grepl("^[A-Z][A-Za-z0-9&.\\-]{1,14}$", tail, perl = TRUE) &&
-          stringi::stri_count_regex(tail, "[A-Z]") >= 2) {
+          stringi::stri_count_regex(tail, "[A-Z0-9]") >= 2) {   # "H2020"
         part <- head
         acronym <- tail
       }

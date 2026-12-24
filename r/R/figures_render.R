@@ -96,9 +96,9 @@ base_theme <- function(mode = "light", grid_axis = "y") {
       panel.grid.major.y = if (grid_axis == "y") grid_line else ggplot2::element_blank(),
       axis.line = ggplot2::element_line(colour = c[["axis"]], linewidth = 0.4),
       axis.ticks = ggplot2::element_line(colour = c[["muted"]], linewidth = 0.3),
-      axis.text = ggplot2::element_text(colour = c[["text_secondary"]], size = 8),
-      axis.title = ggplot2::element_text(colour = c[["text_secondary"]], size = 9.5),
-      legend.text = ggplot2::element_text(colour = c[["text_secondary"]], size = 8),
+      axis.text = ggplot2::element_text(colour = c[["text_secondary"]], size = 9),
+      axis.title = ggplot2::element_text(colour = c[["text_secondary"]], size = 10),
+      legend.text = ggplot2::element_text(colour = c[["text_secondary"]], size = 9),
       legend.title = ggplot2::element_blank(),
       plot.title = ggplot2::element_text(colour = c[["text_primary"]], size = 13, face = "bold",
                                          hjust = 0),
@@ -186,7 +186,7 @@ parts_plot <- function(spec) {
     ggplot2::scale_fill_manual(values = fill) +
     ggplot2::theme_void() +
     ggplot2::theme(plot.background = ggplot2::element_rect(fill = c[["surface"]], colour = NA),
-                   legend.text = ggplot2::element_text(colour = c[["text_secondary"]], size = 8),
+                   legend.text = ggplot2::element_text(colour = c[["text_secondary"]], size = 9),
                    legend.title = ggplot2::element_blank(),
                    plot.title = ggplot2::element_text(colour = c[["text_primary"]], size = 13,
                                                       face = "bold"),

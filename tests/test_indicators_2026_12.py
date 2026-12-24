@@ -391,3 +391,9 @@ def test_filter_collaboration():
     assert len(c.filter(collaboration=["single", "national"]).documents) == 2
     with pytest.raises(ValueError):
         c.filter(collaboration="regional")
+
+
+def test_an_acronym_with_digits_is_read_as_an_acronym():
+    from bibliominer_analysis.metrics.funding import parse_funders
+    assert parse_funders("Horizon 2020 Framework Programme, H2020 (810115)") == \
+        [("Horizon 2020 Framework Programme", "H2020")]

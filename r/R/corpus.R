@@ -219,12 +219,19 @@ as_terms <- function(x) if (is.null(x)) NULL else as.character(unlist(x))
 #' @param collaboration One or more of `"single"` (one author), `"national"`
 #'   (several authors, at most one country) and `"international"` (two
 #'   countries or more).
+#' @param actors_only With `countries`, `cities` or `institutions`: the
+#'   documents are kept as above, and in them only the affiliations matching
+#'   these filters and the authors who sign from them. The rankings, profiles
+#'   and networks of authors, institutions, cities and countries then show
+#'   these actors alone; team sizes and collaboration count them alone too.
+#'   Without one of these three filters it changes nothing.
 #' @return A `bibliominer_corpus`.
 #' @examples
 #' corpus <- example_corpus()
 #' recent <- filter_corpus(corpus, years = c(2022, 2024))
 #' ai <- filter_corpus(corpus, text = c("machine learning", "neural network*"))
 #' cited <- filter_corpus(corpus, min_citations = 10, exclude = list(doc_types = "Review"))
+#' spain <- filter_corpus(corpus, countries = "Spain", actors_only = TRUE)
 #' @export
 filter_corpus <- function(corpus, years = NULL, doc_types = NULL, countries = NULL,
                           sources = NULL, keywords = NULL, text = NULL,
@@ -232,7 +239,7 @@ filter_corpus <- function(corpus, years = NULL, doc_types = NULL, countries = NU
                           languages = NULL, eids = NULL, min_citations = NULL,
                           databases = NULL, open_access = NULL, in_press = TRUE,
                           quartiles = NULL, scimago = NULL, exclude = NULL, cities = NULL,
-                          funded = NULL, collaboration = NULL) {
+                          funded = NULL, collaboration = NULL, actors_only = FALSE) {
   check_corpus(corpus)
   d <- corpus$documents
   keep <- rep(TRUE, nrow(d))
@@ -309,7 +316,30 @@ filter_corpus <- function(corpus, years = NULL, doc_types = NULL, countries = NU
     t <- corpus[[nm]]
     tables[[nm]] <- t[t$eid %in% ids]
   }
+  if (isTRUE(actors_only) && (length(countries) || length(cities) || length(institutions))) {
+    tables <- keep_matching_actors(tables, countries, cities, institutions)
+  }
   derive_corpus(corpus, tables)
+}
+
+# `filter_corpus(actors_only = TRUE)`: only the affiliations matching every one of
+# `countries`, `cities` and `institutions` given, the author links to them, and the
+# authors who sign from at least one of them.
+keep_matching_actors <- function(tables, countries, cities, institutions) {
+  aff <- tables$affiliations
+  hit <- rep(TRUE, nrow(aff))
+  if (length(countries)) hit <- hit & aff$country %in% as_terms(countries)
+  if (length(cities)) hit <- hit & aff$city %in% as_terms(cities)
+  if (length(institutions)) hit <- hit & institution_match(aff, as_terms(institutions))
+  kept <- aff[hit]
+  links <- tables$author_affiliations
+  links <- links[paste(links$eid, links$aff_pos) %in% paste(kept$eid, kept$aff_pos)]
+  authors <- tables$authors
+  tables$affiliations <- kept
+  tables$author_affiliations <- links
+  tables$authors <- authors[paste(authors$eid, authors$position) %in%
+                              paste(links$eid, links$position)]
+  tables
 }
 
 EXCLUDABLE <- c("doc_types", "countries", "cities", "sources", "keywords", "text", "authors",

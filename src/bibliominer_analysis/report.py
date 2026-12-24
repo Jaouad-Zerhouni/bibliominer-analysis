@@ -158,9 +158,18 @@ class Report:
                        values: Union[Mapping[str, Any], TableLike],
                        definitions: Optional[Mapping[str, str]] = None,
                        *, period: str = "") -> "Report":
-        """Indicators (those of the interface tiles): a table
-        ``indicator | value | definition``. A nested dictionary or a list is not
-        an indicator: such values are left out."""
+        """A table of single numbers, ``indicator | value | definition``, under ``section``.
+
+        For the key figures of a paper, the ones a figure cannot show: pass a dictionary
+        (``corpus.main_information()``, ``corpus.collaboration_indicators()``) or a table,
+        and optionally the definition of each name. A nested dictionary or a list is not an
+        indicator: such values are left out. ``period`` notes the years they cover.
+
+        >>> report.add_indicators("Corpus", "Main information", corpus.main_information())
+        >>> report.add_indicators("Collaboration", "Indices",
+        ...                       corpus.collaboration_indicators(),
+        ...                       {"collaborative_index": "Mean authors per document"})
+        """
         if isinstance(values, Mapping):
             definitions = definitions or {}
             rows = [{"indicator": key, "value": value,

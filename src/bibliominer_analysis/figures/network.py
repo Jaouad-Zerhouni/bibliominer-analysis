@@ -8,16 +8,14 @@ without a community is grey.
 
 from __future__ import annotations
 
-import functools
 import io
 from typing import Any, Dict, List, Optional
 
-import matplotlib
 from matplotlib.backends.backend_agg import FigureCanvasAgg
 from matplotlib.figure import Figure
 
 from ..networks.analysis import layout as compute_layout
-from .palette import RENDER_RC, categorical, chrome, fitted_size, no_timestamp
+from .palette import categorical, chrome, fitted_size, in_render_rc, no_timestamp
 
 __all__ = ["render_network", "NetworkFigureError"]
 
@@ -270,17 +268,9 @@ def _min_aspect(ax, points: List[List[float]], ratio: float = 0.6) -> None:
         ax.plot([cx - ratio * h / 2.0, cx + ratio * h / 2.0], [cy, cy], alpha=0)
 
 
-def _in_render_rc(func):
-    """Applies `RENDER_RC` for the duration of the rendering, and restores it
-    untouched afterwards."""
-    @functools.wraps(func)
-    def wrapper(*args, **kwargs):
-        with matplotlib.rc_context(RENDER_RC):
-            return func(*args, **kwargs)
-    return wrapper
 
 
-@_in_render_rc
+@in_render_rc
 def render_network(
     graph: Dict[str, Any],
     *,

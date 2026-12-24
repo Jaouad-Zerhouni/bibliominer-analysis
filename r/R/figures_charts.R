@@ -85,6 +85,7 @@ squarify <- function(values) {
 #' @param titles Column titles of a three-field plot.
 #' @param span `c(first, last)` year of the corpus.
 #' @param labels How many terms name each cluster, or how many nodes are named.
+#' @param heat Heat colours (blue, green, yellow, red) instead of one blue hue.
 #' @return A ggplot2 object.
 #' @examples
 #' corpus <- example_corpus()
@@ -524,11 +525,14 @@ dendrogram_plot <- function(dendrogram) {
     ggplot2::theme(axis.text.x = ggplot2::element_text(angle = 90, hjust = 1, vjust = 0.5, size = 7))
 }
 
-YLORRD <- c("#ffffcc", "#ffeda0", "#fed976", "#feb24c", "#fd8d3c", "#fc4e2a", "#e31a1c", "#bd0026", "#800026")
+# Heat colours, the interface's: lightness rises from blue to yellow, so the
+# order still reads without the hue.
+HEAT <- c("#253494", "#2c7fb8", "#41b6c4", "#7fcdbb", "#c7e9b4", "#ffffcc", "#fed976",
+          "#fd8d3c", "#e31a1c")
 
 #' @rdname dedicated_figures
 #' @export
-density_map_plot <- function(density, graph, labels = 15) {
+density_map_plot <- function(density, graph, labels = 15, heat = FALSE) {
   if (!length(density$x)) stop("empty density map", call. = FALSE)
   cells <- density$cells
   df <- data.frame(x = density$x[cells$i + 1], y = density$y[cells$j + 1], value = cells$value)
@@ -541,10 +545,10 @@ density_map_plot <- function(density, graph, labels = 15) {
   # Smoothed between the cells: the grid is a sampling of a continuous surface.
   p <- ggplot2::ggplot(df, ggplot2::aes(x = x, y = y, fill = value)) +
     ggplot2::geom_raster(interpolate = TRUE) +
-    ggplot2::scale_fill_gradientn(colours = YLORRD) +
+    ggplot2::scale_fill_gradientn(colours = if (heat) HEAT else c("#ffffff", SEQUENTIAL_BLUE)) +
     ggplot2::coord_equal(expand = FALSE) + bare_theme()
   if (!is.null(lab)) {
-    # A white outline keeps the labels readable on the dark red centre: the
+    # A white outline keeps the labels readable on the dark centre: the
     # label drawn in white around itself, then in ink on top.
     d <- 0.0025 * max(diff(range(density$x)), diff(range(density$y)))
     for (a in seq(0, 2 * pi, length.out = 9)[-9]) {

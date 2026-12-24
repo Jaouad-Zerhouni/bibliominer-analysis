@@ -53,23 +53,30 @@ def documents_with_authors(corpus, authors: Terms) -> Set[str]:
     return set(a.loc[by_id | by_name, "eid"])
 
 
-def documents_with_institutions(corpus, institutions: Terms) -> Set[str]:
-    """The documents with one of ``institutions``, as parent (1 or 2) or unit.
+def institution_rows(affiliations: pd.DataFrame, institutions: Terms) -> pd.Series:
+    """For each affiliation row, whether it names one of ``institutions``, as parent
+    (1 or 2) or unit.
 
     A name the cleaning qualified with its country, "Deloitte (United States)",
     is also found by its plain name, "Deloitte"."""
     from ..io.thesaurus import loose_key
     wanted = {loose_key(i) for i in _as_list(institutions)}
+    hit = pd.Series(False, index=affiliations.index)
+    for col in ("parent1", "parent2", "subparent"):
+        if col in affiliations.columns:
+            names = affiliations[col].fillna("")
+            hit |= names.map(loose_key).isin(wanted)
+            hit |= names.str.replace(_QUALIFIER, "", regex=True).map(loose_key).isin(wanted)
+    return hit
+
+
+def documents_with_institutions(corpus, institutions: Terms) -> Set[str]:
+    """The documents with one of ``institutions``, as parent (1 or 2) or unit
+    (see `institution_rows`)."""
     f = corpus.affiliations
     if f.empty:
         return set()
-    hit = pd.Series(False, index=f.index)
-    for col in ("parent1", "parent2", "subparent"):
-        if col in f.columns:
-            names = f[col].fillna("")
-            hit |= names.map(loose_key).isin(wanted)
-            hit |= names.str.replace(_QUALIFIER, "", regex=True).map(loose_key).isin(wanted)
-    return set(f.loc[hit, "eid"])
+    return set(f.loc[institution_rows(f, institutions), "eid"])
 
 
 def _texts(corpus, fields: Sequence[str]) -> pd.Series:

@@ -92,7 +92,7 @@ Two results cannot be identical, and the tests say why:
 | **Networks** | co-citation, co-word, bibliographic coupling, author co-citation, collaboration, direct citation; normalisations; centralities, Louvain, Leiden, Walktrap and Infomap communities; GraphML and GEXF files |
 | **Themes** | thesaurus (spelling, plural, acronym rules), thematic map, thematic evolution, conceptual structure (CA, MCA, MDS), dendrogram, trend topics, text mining (n-grams, RAKE, YAKE), Kleinberg bursts; the themes and keywords of each source, author, institution or country, and who works on each theme |
 | **Corpus profile** | Price index and reference ages, concentration (Gini, Lorenz), self-citation, open access, SCImago quartiles and subject areas (with the SCImago table you install, see below), data quality, PRISMA 2020 flow |
-| **Figures** | the 95 figures of the interface, in PNG, SVG, PDF or JPG, with ggplot2 |
+| **Figures** | the 115 figures of the interface, in PNG, SVG, PDF or JPG, with ggplot2 |
 | **Reports** | figures, tables and indicators in one ZIP, Excel workbooks written by the package |
 
 ## Interface page and R call

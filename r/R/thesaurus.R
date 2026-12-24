@@ -249,7 +249,11 @@ own_long_form <- function(keyword, core, whole = FALSE) {
   if (identical(acronym_core(inside), core)) {
     found <- long_form(outside, core, single_word = TRUE)
     if (!is.na(found) && nzchar(found) && whole) {
-      return(stringi::stri_replace_first_regex(outside, "^[A-Z]\\.\\s+", ""))
+      # A keyword class written before it ("A. Metal-matrix composites"), a connective
+      # left by the list it was cut from ("And ...").
+      named <- stringi::stri_replace_first_regex(outside, "^[A-Z]\\.\\s+", "")
+      return(stringi::stri_replace_first_regex(
+        named, "(?i)^(?:(?:and|or|of|the|with|for|in|on|by|to|&)\\s+)+", ""))
     }
     return(found)
   }

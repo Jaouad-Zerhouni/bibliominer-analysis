@@ -28,9 +28,15 @@ documents_with_authors <- function(corpus, authors) {
 # A name the cleaning qualified with its country, "Deloitte (United States)",
 # is also found by its plain name, "Deloitte".
 documents_with_institutions <- function(corpus, institutions) {
-  wanted <- loose_key(as.character(institutions))
   f <- corpus$affiliations
   if (!nrow(f)) return(character())
+  unique(f$eid[institution_match(f, institutions)])
+}
+
+# For each affiliation row, whether it names one of `institutions`, as parent (1 or 2)
+# or unit; a name qualified with its country is also found by its plain name.
+institution_match <- function(f, institutions) {
+  wanted <- loose_key(as.character(institutions))
   hit <- rep(FALSE, nrow(f))
   for (col in c("parent1", "parent2", "subparent")) {
     if (col %in% names(f)) {
@@ -40,7 +46,7 @@ documents_with_institutions <- function(corpus, institutions) {
         loose_key(stringi::stri_replace_first_regex(v, "\\s*\\([^()]*\\)\\s*$", "")) %in% wanted
     }
   }
-  unique(f$eid[hit])
+  hit
 }
 
 # eid -> the text searched: the requested fields one after the other, the

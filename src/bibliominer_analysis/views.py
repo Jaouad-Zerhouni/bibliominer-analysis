@@ -67,23 +67,26 @@ def most_normalized_documents(corpus, n: Optional[int] = 25) -> pd.DataFrame:
 
 def _unit_graph(corpus, unit: str, top_n: int, min_weight: int,
                 kind: str, level: str, select: str = "citations",
-                exclude_reviews: bool = False) -> Dict[str, Any]:
-    if unit == "authors":
-        return corpus.co_authorship(top_n, min_weight)
-    if unit == "keywords":
-        return corpus.co_word(top_n, min_weight, kind)
-    if unit == "institutions":
-        return corpus.co_institution(top_n, min_weight, level)
-    if unit == "countries":
-        return corpus.co_country(top_n, min_weight)
-    if unit == "cities":
-        return corpus.co_city(top_n, min_weight)
-    if unit == "references":
-        return corpus.co_citation(top_n, min_weight)
-    if unit == "cited-authors":
-        return corpus.co_citation_authors(top_n, min_weight)
+                exclude_reviews: bool = False, counting: str = "full") -> Dict[str, Any]:
+    from .networks import build as nets
     if unit == "coupling":
+        if counting != "full":
+            raise ValueError("A coupling link counts shared references: counting='full' only")
         return corpus.bibliographic_coupling(top_n, min_weight, select, exclude_reviews)
+    if unit == "authors":
+        return nets.co_authorship(corpus, top_n, min_weight, counting)
+    if unit == "keywords":
+        return nets.co_word(corpus, top_n, min_weight, kind, counting)
+    if unit == "institutions":
+        return nets.co_institution(corpus, top_n, min_weight, level, counting)
+    if unit == "countries":
+        return nets.co_country(corpus, top_n, min_weight, counting)
+    if unit == "cities":
+        return nets.co_city(corpus, top_n, min_weight, counting)
+    if unit == "references":
+        return nets.co_citation(corpus, top_n, min_weight, counting)
+    if unit == "cited-authors":
+        return nets.co_citation_authors(corpus, top_n, min_weight, counting)
     raise ValueError(f"unit must be one of {', '.join(NETWORK_UNITS)}")
 
 
@@ -95,17 +98,19 @@ def network(corpus, unit: str = "authors", top_n: int = 50, min_weight: int = 1,
             select: str = "citations",
             exclude_reviews: bool = False,
             algorithm: str = "louvain",
-            overlay_score: str = "year") -> Dict[str, Any]:
+            overlay_score: str = "year",
+            counting: str = "full") -> Dict[str, Any]:
     """The "Network lab" network: normalised links, communities, centralities,
     overlay by mean year (`overlay`) and summary (density, transitivity,
-    modularity...). `resolution`: granularity of the communities (above 1,
+    modularity...). `counting`: "full" (a document gives each pair of its
+    items 1) or "fractional" (1/(n - 1), every document weighing the same). `resolution`: granularity of the communities (above 1,
     more clusters). `exclude`: keywords left out (keywords network).
     `algorithm`: "louvain", "leiden", "walktrap" or "infomap". `overlay_score`: what the
     overlay shows, "year", "citations" or "normalized_citations"."""
     if exclude:
         corpus = corpus.without_keywords(exclude)
     graph = normalize(_unit_graph(corpus, unit, top_n, min_weight, kind, level, select,
-                                  exclude_reviews), normalization)
+                                  exclude_reviews, counting), normalization)
     overlay_unit = _OVERLAY.get(unit) if overlay else None
     graph = corpus.network_metrics(graph, overlay_unit=overlay_unit,
                                    level=level, resolution=resolution, kind=kind,
@@ -118,13 +123,13 @@ def density_map(corpus, unit: str = "keywords", top_n: int = 50,
                 min_weight: int = 1, size: int = 48, kind: str = "author",
                 level: str = "parent",
                 exclude: Optional[Iterable[str]] = None,
-                layout: str = "mds") -> Dict[str, Any]:
+                layout: str = "mds", counting: str = "full") -> Dict[str, Any]:
     """The density map of a network: the grid, and every node at its
     position. `exclude`: keywords left out; `layout`: "mds" or "vos", the
     placement the density is drawn on (`networks.analysis.layout`)."""
     if exclude:
         corpus = corpus.without_keywords(exclude)
-    graph = _unit_graph(corpus, unit, top_n, min_weight, kind, level)
+    graph = _unit_graph(corpus, unit, top_n, min_weight, kind, level, counting=counting)
     coords = corpus.network_layout(graph, layout)
     return {
         "nodes": [{"id": n["id"], "label": n["label"],

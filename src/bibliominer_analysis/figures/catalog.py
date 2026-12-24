@@ -152,6 +152,35 @@ def _compared(table, n: int):
     return table.iloc[order].head(n)
 
 
+def _named(table, first: str, second: str):
+    """The two count columns named after what they count (the periods, the
+    groups), for the legend."""
+    if table is None or table.empty:
+        return table
+    return table.rename(columns={"documents_first": first, "documents_second": second})
+
+
+def _two_bars(table, n: int, field: str, first: str, second: str):
+    """Two periods or groups side by side, the bars named after them and the
+    rows after the field compared."""
+    spec = hbar(_named(_compared(table, n), first, second), "value", [first, second],
+                sort=False, value_label="Documents")
+    if spec is not None:
+        spec.y_label = axis(field[:-1] if field.endswith("s") else field)
+    return spec
+
+
+def _period_name(period) -> str:
+    lo, hi = (list(period) + [None, None])[:2]
+    if lo is None and hi is None:
+        return "All years"
+    if lo is None:
+        return f"Until {hi}"
+    if hi is None:
+        return f"From {lo}"
+    return str(lo) if lo == hi else f"{lo}-{hi}"
+
+
 def _every_year(table, cat: str, fill: Optional[float]):
     """On a year axis every year between the first and the last keeps its
     place: a year without data would otherwise vanish, and 2010 to 2013 look
@@ -531,10 +560,29 @@ _add("main-path", "Main path of the local citations", "Local impact",
          lambda: c.main_path(), "Main path", size_by="local_citations",
          label_top=label_top, label_chars=label_chars, directed=True, chronological=True),
      "main_path()", **NETWORK_LABELS)
+def _positive(table, column):
+    """The rows whose `column` is above 0: a coefficient of 0 says nothing."""
+    if table is None or getattr(table, "empty", True):
+        return table
+    return table[pd.to_numeric(table[column], errors="coerce") > 0]
+
+
+def _not_negative(table, columns):
+    """A fitted curve below 0 is not drawn: a count cannot be negative."""
+    if table is None or getattr(table, "empty", True):
+        return table
+    table = table.copy()
+    for col in columns:
+        if col in table.columns:
+            v = pd.to_numeric(table[col], errors="coerce")
+            table[col] = v.where(v >= 0)
+    return table
+
+
 _add("sleeping-beauties", "Sleeping beauties: beauty coefficient", "Local impact",
-     lambda c, n: hbar(c.sleeping_beauties(n, 3), "label", "beauty",
-                       value_label="Beauty coefficient"),
-     "sleeping_beauties(n, 3)", n=15)
+     lambda c, n: hbar(_positive(c.sleeping_beauties(None, 3), "beauty").head(n), "label",
+                       "beauty", value_label="Beauty coefficient"),
+     "sleeping_beauties(None, 3), the positive coefficients", n=15)
 _add("disruption", "Disruption index (CD)", "Local impact",
      lambda c, n: hbar(c.disruption(n), "label", "disruption", value_label="CD index"),
      "disruption(n)", n=15)
@@ -554,7 +602,8 @@ _add("trend-and-projection", "Trend and projection", "Indicators",
                                      ["documents", "fitted"], "Documents"),
      "trend_forecast(horizon, model)", horizon=5, model="linear")
 _add("laws-of-growth", "Laws of growth fitted to the cumulative count", "Indicators",
-     lambda c: lines(c.growth_models()["table"], "year",
+     lambda c: lines(_not_negative(c.growth_models()["table"],
+                                   ["linear", "exponential", "logistic", "gompertz"]), "year",
                      ["cumulative", "linear", "exponential", "logistic", "gompertz"],
                      "Cumulative documents"), "growth_models()")
 _add("top-cited-share", "Share in the 10 % most cited of their year and type", "Documents",
@@ -562,7 +611,7 @@ _add("top-cited-share", "Share in the 10 % most cited of their year and type", "
                                                     "institutions": "institution",
                                                     "countries": "country",
                                                     "sources": "source"}[unit],
-                          "pp_top", value_label="Documents in the top 10 % (%)"),
+                          "pp_top", value_label="Documents in the top decile (%)"),
      "top_cited_share(unit)", unit="countries")
 _add("authors-per-document-over-time", "Authors per document over time", "Indicators",
      lambda c: lines(c.collaboration_over_time(), "year", ["authors_per_document"]),
@@ -734,6 +783,15 @@ _add("three-fields", "Three-field plot", "Three fields",
      right="sources", n=10)
 
 
+def _several_rows(table, unit):
+    """A specialisation compares several row values: with a single one, every
+    index is 0 by definition and the figure would say nothing."""
+    if table is not None and not table.empty and table["row"].nunique() < 2:
+        raise ValueError(f"a specialisation compares several {unit}; this corpus has "
+                         f"only one with enough documents ({table['row'].iloc[0]})")
+    return table
+
+
 def _heatmap(table: pd.DataFrame, value: str, unit: str = "",
              diverging: bool = False) -> Optional[Renderer]:
     if table.empty:
@@ -751,29 +809,31 @@ _add("institution-themes", "Institutions by themes", "Institutions",
          c.cross_table("institutions", "keywords", n_rows, n_columns), "share", "%"),
      "cross_table('institutions', 'keywords', n_rows, n_columns)", n_rows=10, n_columns=10)
 _add("country-specialization", "Countries' specialisation by theme (RSI)", "Countries",
-     lambda c, n_rows, n_columns: _heatmap(
-         c.specialization("countries", "keywords", n_rows, n_columns), "rsi", diverging=True),
-     "specialization('countries', 'keywords', n_rows, n_columns)", n_rows=10, n_columns=10)
+     lambda c, n_rows, n_columns, min_documents: _heatmap(
+         _several_rows(c.specialization("countries", "keywords", n_rows, n_columns, min_documents), "countries"), "rsi", diverging=True),
+     "specialization('countries', 'keywords', n_rows, n_columns, min_documents)", n_rows=10,
+     n_columns=10, min_documents=5)
 _add("institution-specialization", "Institutions' specialisation by theme (RSI)",
      "Institutions",
-     lambda c, n_rows, n_columns: _heatmap(
-         c.specialization("institutions", "keywords", n_rows, n_columns), "rsi",
+     lambda c, n_rows, n_columns, min_documents: _heatmap(
+         _several_rows(c.specialization("institutions", "keywords", n_rows, n_columns, min_documents), "institutions"), "rsi",
          diverging=True),
-     "specialization('institutions', 'keywords', n_rows, n_columns)", n_rows=10, n_columns=10)
+     "specialization('institutions', 'keywords', n_rows, n_columns, min_documents)", n_rows=10,
+     n_columns=10, min_documents=5)
 for _unit, _page in (("countries", "Countries"), ("institutions", "Institutions")):
     _add(f"collaboration-matrix-{_unit}", f"Collaboration matrix: {_unit}", _page,
          (lambda u: lambda c, n: _heatmap(c.collaboration_matrix(u, n), "documents"))(_unit),
          f"collaboration_matrix('{_unit}', n)", n=15)
 _add("period-comparison", "Ranking in two periods", "Compare periods",
-     lambda c, first, second, field, n: hbar(
-         _compared(c.compare_periods(first, second, field, n), n), "value",
-         ["documents_first", "documents_second"], sort=False),
+     lambda c, first, second, field, n: _two_bars(
+         c.compare_periods(first, second, field, n), n, field,
+         _period_name(first), _period_name(second)),
      "compare_periods(first, second, field, n)", first=(2015, 2019), second=(2020, 2024),
      field="keywords", n=20)
 _add("group-comparison", "Ranking in two groups", "Compare groups",
-     lambda c, first, second, field, n: hbar(
-         _compared(c.compare_groups(first, second, field, n), n), "value",
-         ["documents_first", "documents_second"], sort=False),
+     lambda c, first, second, field, n: _two_bars(
+         c.compare_groups(first, second, field, n), n, field, "First group",
+         "Second group"),
      "compare_groups(first, second, field, n)", first={"doc_types": ["Article"]},
      second={"doc_types": ["Review"]}, field="keywords", n=20)
 

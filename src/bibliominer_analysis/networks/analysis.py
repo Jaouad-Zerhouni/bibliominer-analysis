@@ -166,7 +166,10 @@ def normalize(graph: Dict[str, Any], method: str = "association") -> Dict[str, A
             value = c / min(si, sj)
         else:                                              # equivalence
             value = (c * c) / (si * sj)
-        edges.append({**e, "raw_weight": int(c), "weight": round(value, 6)})
+        # Six significant digits: association strengths are often below 1e-6,
+        # which six decimals would turn into 0.
+        edges.append({**e, "raw_weight": int(c) if c.is_integer() else c,
+                      "weight": float(f"{value:.6g}")})
 
     out["edges"] = sorted(edges, key=lambda x: -x["weight"])
     out["normalization"] = method

@@ -14,7 +14,7 @@ from typing import Dict, Iterable, List, Optional, Tuple
 
 from ..io.countries import (ATLAS_ALIASES, _atlas, _key, atlas_name, centroids,  # noqa: F401
                             is_country, position)
-from .palette import RENDER_RC, fitted_size, no_timestamp
+from .palette import fitted_size, in_render_rc, no_timestamp, render_rc
 
 #: Colour of the countries beyond the eight hues of the palette.
 _OTHER = "#9aa0a6"
@@ -202,7 +202,7 @@ def _choropleth(fig, ax, countries: _Countries, value_label: str,
             from matplotlib.ticker import FuncFormatter
             bar.ax.yaxis.set_major_formatter(FuncFormatter(lambda v, _: _fmt(v)))
     if countries.missing:
-        fig.text(0.01, 0.01, "Not a recognised country: " + ", ".join(sorted(countries.missing)),
+        fig.text(0.01, 0.01, _missing_label(sorted(countries.missing)),
                  fontsize=7, color="#5f6368")
 
 
@@ -241,14 +241,14 @@ def _legend(ax, countries: _Countries, ranked: List[Tuple[str, float]],
                       label=f"{countries.shown[k]} ({_fmt(v)})", **square)
                for k, v in ranked[:n_colours]]
     others = ranked[n_colours:]
+    # The grey countries are counted, not named: named one by one, they took more room than the
+    # map on a large corpus. The table lists them.
     if others:
         handles.append(Line2D([], [], markerfacecolor="#c3c7cd", markeredgecolor=_OTHER,
-                              label="Other: " + ", ".join(
-                                  f"{countries.shown[k]} ({_fmt(v)})" for k, v in others),
-                              **square))
+                              label=_other_label(len(others)), **square))
     if countries.missing:
-        handles.append(Line2D([], [], linestyle="none", label="Not a recognised country: "
-                              + ", ".join(sorted(countries.missing))))
+        handles.append(Line2D([], [], linestyle="none",
+                              label=_missing_label(sorted(countries.missing))))
     legend = ax.legend(handles=handles, loc="upper center", bbox_to_anchor=(0.5, -0.01),
                        ncol=4, frameon=False, fontsize=8, handletextpad=0.3,
                        columnspacing=1.4, title_fontsize=8,
@@ -261,6 +261,17 @@ def _legend(ax, countries: _Countries, ranked: List[Tuple[str, float]],
             text.set_text(chr(10).join(textwrap.wrap(text.get_text(), 90)))
 
 
+def _other_label(n: int) -> str:
+    return f"Other: {n} {'country' if n == 1 else 'countries'}"
+
+
+def _missing_label(names: List[str], shown: int = 5) -> str:
+    """The names a map cannot place, the first few of them."""
+    text = "Not a recognised country: " + ", ".join(names[:shown])
+    return text + (f" and {len(names) - shown} more" if len(names) > shown else "")
+
+
+@in_render_rc
 def render_world_map(values: Dict[str, float], value_label: str = "Documents",
                      links: Optional[Iterable[Tuple[str, str, float]]] = None,
                      fmt: str = "png", dpi: int = 200, scale: str = "linear",
@@ -290,7 +301,7 @@ def render_world_map(values: Dict[str, float], value_label: str = "Documents",
         _collaboration(ax, countries, list(links), value_label)
     buf = io.BytesIO()
     # Seed of the SVG identifiers (`RENDER_RC`), so that the bytes do not change.
-    with matplotlib.rc_context({"svg.hashsalt": RENDER_RC["svg.hashsalt"]}):
+    with matplotlib.rc_context(render_rc()):
         fig.savefig(buf, format=fmt, bbox_inches="tight", facecolor="white",
                     **no_timestamp(fmt))
     plt.close(fig)

@@ -63,23 +63,21 @@ def lorenz(values, points: int = 40) -> pd.DataFrame:
     })
 
 
-def _series(corpus, unit: str) -> pd.Series:
-    """Documents per entity, for the requested unit."""
+def _pairs(corpus, unit: str) -> pd.DataFrame:
+    """(entity, document) pairs, each once, for the requested unit."""
+    empty = pd.DataFrame(columns=["key", "eid"])
     if unit == "authors":
         a = corpus.authors
         a = a[a["name"].notna() & (a["name"].map(str).str.strip() != "")]
         if a.empty:
-            return pd.Series(dtype=float)
+            return empty
         key = a["scopus_id"].fillna("name:" + a["name"].map(str))
-        return a.assign(key=key).drop_duplicates(["key", "eid"]).groupby("key").size()
-
-    if unit == "sources":
-        d = corpus.documents[["eid", "source"]].dropna()
-        d = d[d["source"].map(str).str.strip() != ""]
-        return d.groupby("source")["eid"].nunique()
+        return a.assign(key=key)[["key", "eid"]].drop_duplicates()
 
     frame, column = None, None
-    if unit == "institutions":
+    if unit == "sources":
+        frame, column = corpus.documents, "source"
+    elif unit == "institutions":
         from .production import _org_frame
         frame, column = _org_frame(corpus, "parent"), "org"
     elif unit == "countries":
@@ -87,26 +85,36 @@ def _series(corpus, unit: str) -> pd.Series:
     elif unit == "cities":
         frame, column = corpus.affiliations, "city"
     if frame is None or column not in getattr(frame, "columns", []):
-        return pd.Series(dtype=float)
+        return empty
 
     f = frame[["eid", column]].dropna()
     f = f[f[column].map(str).str.strip() != ""]
-    if f.empty:
+    return f.rename(columns={column: "key"})[["key", "eid"]].drop_duplicates()
+
+
+def _series(corpus, unit: str) -> pd.Series:
+    """Documents per entity, for the requested unit."""
+    pairs = _pairs(corpus, unit)
+    if pairs.empty:
         return pd.Series(dtype=float)
-    return f.drop_duplicates().groupby(column)["eid"].nunique()
+    return pairs.groupby("key").size()
 
 
 def concentration(corpus, unit: str = "authors") -> Dict[str, Any]:
     """Concentration measures for one dimension.
 
-    Returns: ``unit``, ``entities``, ``documents``, ``gini``, ``cr4``,
+    Returns: ``unit``, ``entities``, ``documents`` (distinct documents),
+    ``assignments`` (entity-document pairs, the total the shares divide),
+    ``gini``, ``cr4``,
     ``cr10``, ``top_share_10pct`` (the share of the 10 % most active),
     ``top_share_20pct`` (of the 20 % most active), ``entities_for_80pct``
     (the % of entities producing 80 % of the output), ``hhi``,
     ``hhi_equivalent`` (1/HHI), ``lorenz`` (list of points).
     """
-    s = _series(corpus, unit)
-    empty = {"unit": unit, "entities": 0, "documents": 0, "gini": None,
+    pairs = _pairs(corpus, unit)
+    s = pairs.groupby("key").size() if not pairs.empty else pd.Series(dtype=float)
+    empty = {"unit": unit, "entities": 0, "documents": 0, "assignments": 0,
+             "gini": None,
              "cr4": None, "cr10": None, "top_share_10pct": None,
              "top_share_20pct": None, "entities_for_80pct": None,
              "hhi": None, "hhi_equivalent": None,
@@ -128,7 +136,10 @@ def concentration(corpus, unit: str = "authors") -> Dict[str, Any]:
     return {
         "unit": unit,
         "entities": int(n),
-        "documents": int(total),
+        # Distinct documents; "assignments" counts each entity of a document
+        # (an article with three authors is three).
+        "documents": int(pairs["eid"].nunique()),
+        "assignments": int(total),
         "gini": gini(values),
         "cr4": round(100.0 * values[:4].sum() / total, 1),
         "cr10": round(100.0 * values[:10].sum() / total, 1),
@@ -144,11 +155,11 @@ def concentration(corpus, unit: str = "authors") -> Dict[str, Any]:
 def concentration_summary(corpus) -> pd.DataFrame:
     """The concentration measures, one row per dimension.
 
-    Columns: ``unit``, ``entities``, ``documents``, ``gini``, ``cr4``,
+    Columns: ``unit``, ``entities``, ``documents``, ``assignments``, ``gini``, ``cr4``,
     ``cr10``, ``top_share_10pct``, ``top_share_20pct``,
     ``entities_for_80pct``, ``hhi``, ``hhi_equivalent``.
     """
-    cols = ["unit", "entities", "documents", "gini", "cr4", "cr10",
+    cols = ["unit", "entities", "documents", "assignments", "gini", "cr4", "cr10",
             "top_share_10pct", "top_share_20pct", "entities_for_80pct", "hhi",
             "hhi_equivalent"]
     rows = []

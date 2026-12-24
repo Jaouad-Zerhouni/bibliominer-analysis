@@ -28,6 +28,27 @@ TERM_COLUMNS = ["topic", "term", "weight"]
 DOCUMENT_COLUMNS = ["topic", "label", "title", "year", "share"]
 YEAR_COLUMNS = ["topic", "year", "documents"]
 
+#: Words of academic writing a topic should not be named by ("chapter",
+#: "discuss", "often"): added to the text stop list for the topic model only.
+#: ``extra_stopwords`` adds more.
+TOPIC_STOPWORDS = frozenset("""
+chapter chapters book books section sections volume edition review reviews
+discuss discusses discussed discussing discussion discussions describe
+describes described describing explore explores explored exploring examine
+examines examined examining investigate investigates investigated
+investigating address addresses addressed addressing highlight highlights
+highlighted focus focuses focused focusing outline outlines outlined
+intend intends intended intention aim aimed purpose purposes goal goals
+often usually typically generally frequently increasingly widely commonly
+particularly especially mainly mostly largely constantly continuously always
+never still even rather quite really simply recently currently first second
+third new novel recent current existing important key main major able
+become becomes became make makes made making allow allows allowed allowing
+enable enables enabled help helps helped including include includes included
+need needs needed way ways part parts aspect aspects issue issues kind kinds
+number numbers set sets type types like also yet thus however
+""".split())
+
 _EPS = 1e-10
 _START = 0.01
 
@@ -72,13 +93,16 @@ def topic_model(corpus, k: int = 6, field: str = "both", n_terms: int = 10,
     their share, its weight over the corpus, mean year), ``terms`` (the
     ``n_terms`` heaviest of each topic), ``documents`` (the five documents
     each topic takes the most of), ``by_year`` (documents per topic and year).
+    The words of academic writing in ``TOPIC_STOPWORDS`` are left out, beside
+    the text stop list; ``extra_stopwords`` adds others.
     """
     if field not in FIELDS:
         raise ValueError("unknown field %r: use %s" % (field, ", ".join(FIELDS)))
     k = int(k)
     if k < 2:
         raise ValueError("k must be at least 2")
-    per_doc = _per_document(corpus, field, 1, extra_stopwords)
+    per_doc = _per_document(corpus, field, 1,
+                            TOPIC_STOPWORDS | set(extra_stopwords or ()))
     eids = sorted(per_doc)
     df = Counter()
     for e in eids:

@@ -26,7 +26,8 @@ filter_corpus(
   exclude = NULL,
   cities = NULL,
   funded = NULL,
-  collaboration = NULL
+  collaboration = NULL,
+  actors_only = FALSE
 )
 }
 \arguments{
@@ -92,6 +93,13 @@ keeps no document either way.}
 \item{collaboration}{One or more of \code{"single"} (one author), \code{"national"}
 (several authors, at most one country) and \code{"international"} (two
 countries or more).}
+
+\item{actors_only}{With \code{countries}, \code{cities} or \code{institutions}: the
+documents are kept as above, and in them only the affiliations matching
+these filters and the authors who sign from them. The rankings, profiles
+and networks of authors, institutions, cities and countries then show
+these actors alone; team sizes and collaboration count them alone too.
+Without one of these three filters it changes nothing.}
 }
 \value{
 A \code{bibliominer_corpus}.
@@ -106,4 +114,5 @@ corpus <- example_corpus()
 recent <- filter_corpus(corpus, years = c(2022, 2024))
 ai <- filter_corpus(corpus, text = c("machine learning", "neural network*"))
 cited <- filter_corpus(corpus, min_citations = 10, exclude = list(doc_types = "Review"))
+spain <- filter_corpus(corpus, countries = "Spain", actors_only = TRUE)
 }

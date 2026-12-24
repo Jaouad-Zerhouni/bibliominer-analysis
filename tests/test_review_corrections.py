@@ -205,6 +205,14 @@ def test_variants_read_from_the_corpus():
     assert "EC" not in v.index
 
 
+def test_a_connective_left_by_a_keyword_list_does_not_name_the_merge():
+    rows = [_doc(1, kws="Thermo-hydraulic performance"), _doc(3, kws="Thermo-hydraulic performance"),
+            _doc(2, kws="Thermo hydraulic performance; And Thermo hydraulic performance (THP)")]
+    v = _corpus(rows).keyword_variants().set_index("keyword")
+    assert v.loc["And Thermo hydraulic performance (THP)", "replace_by"] \
+        == "Thermo-hydraulic performance"
+
+
 def test_an_acronym_defined_once_is_not_merged():
     rows = [_doc(1, kws="PCM; LHTES", abstract="A latent heat thermal energy storage (LHTES) unit."),
             _doc(2, kws="LHTES"),

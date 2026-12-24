@@ -75,7 +75,8 @@ def cross_table(corpus, rows: str = "countries", columns: str = "keywords",
 
 
 def specialization(corpus, rows: str = "countries", columns: str = "keywords",
-                   n_rows: int = 10, n_columns: int = 10) -> pd.DataFrame:
+                   n_rows: int = 10, n_columns: int = 10,
+                   min_documents: int = 1) -> pd.DataFrame:
     """Activity index and relative specialisation index (RSI) of each row
     value in each column value: is a country more present in a theme than
     in the corpus as a whole?
@@ -86,7 +87,9 @@ def specialization(corpus, rows: str = "countries", columns: str = "keywords",
     value r, D_c those of column value c, D_rc those of both (full counting).
     AI = 1 (RSI = 0): the same weight as in the corpus; AI = 2: twice;
     RSI runs from -1 (absent) to 1. The `n_rows` and `n_columns` values
-    found in most of those documents are kept, every pair listed.
+    found in most of those documents are kept, every pair listed; a row value
+    needs ``min_documents`` documents (with one or two, every theme it lacks
+    reads -1).
 
     Columns: ``row``, ``column``, ``documents``, ``activity_index``, ``rsi``.
     """
@@ -101,7 +104,10 @@ def specialization(corpus, rows: str = "countries", columns: str = "keywords",
         return empty
     total = len(both)
     row_counts, col_counts = _counts(by_row, both), _counts(by_col, both)
-    top_rows = [v for v, _ in top_by_count(row_counts, n_rows)]
+    top_rows = [v for v, _ in top_by_count(
+        Counter({v: c for v, c in row_counts.items() if c >= min_documents}), n_rows)]
+    if not top_rows:
+        return empty
     top_cols = [v for v, _ in top_by_count(col_counts, n_columns)]
     keep_rows, keep_cols = set(top_rows), set(top_cols)
     pairs: Counter = Counter()
