@@ -13,6 +13,11 @@ on:
   pull_request:
   workflow_dispatch:
 
+# A newer push makes the run of the previous one useless.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   installed-package:
     strategy:
@@ -27,6 +32,15 @@ jobs:
           # 3.9 runs on ubuntu-24.04 instead (below).
           - os: ubuntu-latest
             python: "3.9"
+          # One macOS job: what differs on macOS (paths, case of file names) does
+          # not depend on the Python version, and GitHub's macOS runners are often
+          # short: a job no runner picks up is cancelled and fails the whole run.
+          - os: macos-latest
+            python: "3.9"
+          - os: macos-latest
+            python: "3.12"
+          - os: macos-latest
+            python: "3.14"
         include:
           - os: ubuntu-24.04
             python: "3.9"
