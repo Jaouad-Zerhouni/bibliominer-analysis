@@ -35,7 +35,7 @@ def test_the_readme_examples_run(tmp_path, monkeypatch):
     assert blocks
     monkeypatch.chdir(tmp_path)
     (tmp_path / "corpus_cleaned.csv").write_bytes(Path(example_path()).read_bytes())
-    (tmp_path / "my_thesaurus.txt").write_text("label\treplace by\nPCM\tphase change material\n",
+    (tmp_path / "my_thesaurus.txt").write_text("label\treplace by\nSVM\tsupport vector machines\n",
                                                encoding="utf-8")
     namespace: dict = {}
     for i, block in enumerate(blocks):

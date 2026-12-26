@@ -1,11 +1,11 @@
 """Who an author is: one key per person, the same in every analysis.
 
 The key is the Scopus identifier when the file gives one, otherwise the name
-("name:Zhang X."); grouping by name would merge different people. Rankings,
+("name:Wenmormor F."); grouping by name would merge different people. Rankings,
 networks, timelines and three-field plots all read this key.
 
 The label shown is the person's most used name; two people with the same
-name get their identifier beside it ("Zhang X. (57193920001)").
+name get their identifier beside it ("Wenmormor F. (57000000009)").
 """
 
 from __future__ import annotations
@@ -33,7 +33,7 @@ def person_rows(corpus) -> pd.DataFrame:
 
 def person_labels(rows: pd.DataFrame) -> Dict[str, str]:
     """key -> the name shown. Namesakes are told apart by their given name, from
-    their most used full name ("Toval A. (Ambrosio)", "Toval A. (Angel)"); by
+    their most used full name ("Selrosgar B. (Bruno)", "Selrosgar B. (Beatriz)"); by
     their identifier when it is unknown or the same."""
     if rows.empty:
         return {}

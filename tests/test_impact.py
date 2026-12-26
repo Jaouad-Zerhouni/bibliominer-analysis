@@ -81,7 +81,7 @@ def corpus() -> Corpus:
             "Authors": "1:Okafor M.; 2:Varela A.",
             "Author full names": "1:Okafor, Maya (222); 2:Varela, Ana (111)",
             "Author(s) ID": "1:222; 2:111",
-            "Affiliations": "parent 1: Moulay Ismail University, city: Meknes, country: Morocco",
+            "Affiliations": "parent 1: Polytechnic University of Meknes, city: Meknes, country: Morocco",
         })
     return Corpus.from_dataframe(pd.DataFrame(rows))
 
@@ -116,7 +116,7 @@ def test_authors_impact_period(corpus):
 
 def test_institutions_impact(corpus):
     df = corpus.institutions_impact()
-    assert df.iloc[0]["institution"] == "Moulay Ismail University"
+    assert df.iloc[0]["institution"] == "Polytechnic University of Meknes"
     assert df.iloc[0]["documents"] == 4
     assert df.iloc[0]["h_index"] == 3
     assert df.iloc[0]["country"] == "Morocco"

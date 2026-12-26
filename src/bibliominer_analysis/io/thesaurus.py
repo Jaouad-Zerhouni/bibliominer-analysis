@@ -1,22 +1,22 @@
 """One name per concept: the keyword thesaurus.
 
-Authors write one concept several ways ("phase change material", "Phase
-change materials", "phase-change material", "PCM"). Two sources of merges,
+Authors write one concept several ways ("support vector machine",
+"Support vector machines", "support-vector machine", "SVM"). Two sources of merges,
 applied in this order:
 
 1. The user's thesaurus: a dict, a two-column table, or a
    two-column file (``label`` / ``replace by``, tab, comma or semicolon
-   separated). It is the only place for synonyms ("PV" and
-   "photovoltaics"). An empty replacement removes the keyword.
+   separated). It is the only place for synonyms ("software
+   cost estimation" and "effort estimation"). An empty replacement removes the keyword.
 2. Rules read from the corpus itself, never from a word list:
 
    - ``spelling``: the same keyword up to case, accents, hyphens and
      punctuation;
    - ``plural``: the English plural of the last word, merged only when the
      singular is also a keyword of the corpus. An acronym in capitals
-     only loses a lowercase "s" ("PCMs" -> "PCM", never "GIS" -> "GI");
+     only loses a lowercase "s" ("SVMs" -> "SVM", never "GIS" -> "GI");
    - ``acronym``: an acronym merged into its long form when the corpus
-     defines it ("phase change material (PCM)"), always the same way, at
+     defines it ("support vector machine (SVM)"), always the same way, at
      least twice, with three letters or more. An acronym defined two ways
      in one corpus stays.
 
@@ -58,7 +58,7 @@ def fold(text: Any) -> str:
 
 def loose_key(text: Any) -> str:
     """The keyword up to case, accents, spaces, hyphens and punctuation:
-    "Phase-change material" and "phase change material" share it. "+" and "#"
+    "Case-based reasoning" and "case based reasoning" share it. "+" and "#"
     stay: "C++" and "C#" are not "C"."""
     return "".join(c for c in fold(text) if c.isalnum() or c in "+#")
 
@@ -68,8 +68,8 @@ _LAST_WORD = re.compile(r"^(.*?)([^\W\d_]+)$")
 
 def _singulars(word: str) -> List[str]:
     """The possible singulars of an English plural, the most specific first.
-    A word in capitals is an acronym and only loses a lowercase "s" ("PCMs" ->
-    "PCM"; "GIS" stays). Words ending in -ss, -us, -is are not plurals.
+    A word in capitals is an acronym and only loses a lowercase "s" ("SVMs" ->
+    "SVM"; "GIS" stays). Words ending in -ss, -us, -is are not plurals.
     """
     if len(word) > 2 and word.endswith("s") and word[:-1].isupper():
         return [word[:-1]]
@@ -95,8 +95,8 @@ def _singular_forms(term: str) -> List[str]:
 
 def term_key(term: Any) -> str:
     """The key a user's term is matched on: `loose_key` of its singular, so
-    that "PCM" also finds "PCMs", and "phase change material" finds
-    "Phase-change materials"."""
+    that "SVM" also finds "SVMs", and "support vector machine" finds
+    "Support-vector machines"."""
     forms = _singular_forms(str(term))
     return loose_key(forms[0] if forms else term)
 
@@ -172,7 +172,7 @@ _STOP_START = {"the", "a", "an", "of", "and", "or", "in", "on", "for", "to", "wi
 
 def _acronym_core(text: str) -> Optional[str]:
     """The acronym without its plural "s", if ``text`` is one: two capitals at
-    least, no space ("PCM", "PCMs", "MOF", "CO2"... not "Gas", not "pH")."""
+    least, no space ("SVM", "SVMs", "LSTM", "BERT"... not "Gas", not "pH")."""
     t = text.strip()
     if not t or " " in t:
         return None
@@ -255,8 +255,8 @@ def _definitions(keywords: Sequence[str], texts: Iterable[str]) -> Dict[str, Cou
 ACRONYM_AGREEMENT = 0.8
 #: ... when the corpus defines it at least this many times.
 ACRONYM_MIN_DEFINITIONS = 2
-#: ... and only with at least this many letters ("EC", "PV", "AI" are ambiguous).
-#: A keyword defining its own acronym ("Electrochromic (EC)") still loses its brackets.
+#: ... and only with at least this many letters ("AI", "ML", "RF" are ambiguous).
+#: A keyword defining its own acronym ("Random forest (RF)") still loses its brackets.
 ACRONYM_MIN_LETTERS = 3
 
 
@@ -277,17 +277,17 @@ def _dominant(longs: Counter) -> Optional[Tuple[str, int, int]]:
     return long, n_best, total
 
 
-# A keyword cut out of a list ("And Thermo hydraulic performance (THP)"): its leading
+# A keyword cut out of a list ("And Mean magnitude of relative error (MMRE)"): its leading
 # connective is no part of the concept, and would name a merge after it.
 LEADING_CONNECTIVE = re.compile(r"^(?:(?:and|or|of|the|with|for|in|on|by|to|&)\s+)+", re.I)
 
 
 def _own_long_form(keyword: str, core: str, whole: bool = False) -> Optional[str]:
-    """The long form a keyword gives its acronym: "Electrochromic (EC)" ->
-    "Electrochromic", "PCM (phase change material)" -> "phase change material";
-    None when the brackets do not define ``core`` ("Thermal comfort (PMV)").
+    """The long form a keyword gives its acronym: "Random forest (RF)" ->
+    "Random forest", "SVM (support vector machine)" -> "support vector machine";
+    None when the brackets do not define ``core`` ("Effort estimation (COCOMO)").
     ``whole``: the keyword without its acronym, words before the long form
-    included ("Solid-solid phase change material (PCM)")."""
+    included ("Linear support vector machine (SVM)")."""
     m = re.match(r"^(.+?)\s*\(([^()]+)\)\s*$", str(keyword))
     if not m:
         return None
@@ -555,8 +555,8 @@ def _wildcard(term: str):
 
 def keyword_matcher(terms: Iterable[str]):
     """A test ``keyword -> bool``: the keyword is one of ``terms``, up to case,
-    accents, punctuation and plural; "therm*" matches every keyword starting
-    with "therm"."""
+    accents, punctuation and plural; "estimat*" matches every keyword starting
+    with "estimat"."""
     if isinstance(terms, str):
         terms = [terms]
     terms = [t for t in (terms or []) if str(t).strip()]

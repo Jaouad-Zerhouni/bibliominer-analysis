@@ -177,7 +177,7 @@ def short_label(label: Any, limit: int = 28) -> str:
     """The on-screen label of a node, cut at ``limit`` characters with "…"
     (``limit=0``: never cut). A co-cited reference keeps its author and year
     ("Ana Varela (2015)"); a final "(year)" is always kept:
-    "Baboo Lesh Gowreesu… (2013)".
+    "Ana Lucia Quinlanmor… (2013)".
     """
     import re
     from .palette import printable

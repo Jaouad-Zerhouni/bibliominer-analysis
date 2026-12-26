@@ -14,8 +14,8 @@ A character vector of keys.
 }
 \description{
 The key a user's term is matched on: the term up to case, accents, spaces,
-hyphens and punctuation, in the singular, so that "PCM" also finds "PCMs"
-and "phase change material" finds "Phase-change materials".
+hyphens and punctuation, in the singular, so that "SVM" also finds "SVMs"
+and "support vector machine" finds "Support-vector machines".
 }
 \examples{
 term_key(c("Neural Networks", "neural-network", "Data-Mining"))

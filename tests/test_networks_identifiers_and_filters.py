@@ -1,6 +1,6 @@
-"""The defects an outside review found on a real corpus (December 2026), one
-test per point: network files, citation and coupling networks, document
-identifiers, filters, references, cities, keywords, authors, file encoding."""
+"""Network files, citation and coupling networks, document identifiers,
+filters, references, cities, keywords, authors and file encoding, one test per
+behaviour."""
 
 from __future__ import annotations
 
@@ -129,7 +129,7 @@ def test_homonymous_cities_stay_apart():
 
 def test_cpp_is_not_c():
     assert loose_key("C++") != loose_key("C") != loose_key("C#")
-    assert loose_key("Phase-change") == loose_key("phase change")
+    assert loose_key("Case-based") == loose_key("case based")
 
 
 def test_scopus_placeholder_is_not_an_author():

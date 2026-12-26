@@ -128,8 +128,8 @@ def test_rake_scores_by_degree_over_frequency():
 
 
 def test_rake_long_run_gives_its_best_window():
-    phrases = tx._rake(_sents("Solar collectors heat water. Solar collectors fail."), STOP, 2)
-    assert phrases[0] == "solar collectors"
+    phrases = tx._rake(_sents("Neural networks learn features. Neural networks fail."), STOP, 2)
+    assert phrases[0] == "neural networks"
 
 
 def test_rake_breaks_at_punctuation_and_numbers():

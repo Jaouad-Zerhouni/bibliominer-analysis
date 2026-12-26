@@ -1,7 +1,7 @@
 # Who an author is: one key per person, the same in every analysis.
 #
 # The key is the Scopus identifier when the file gives one, otherwise the name
-# ("name:Zhang X."). The label shown is the person's most used name; two
+# ("name:Wenmormor F."). The label shown is the person's most used name; two
 # people with the same name get their identifier beside it.
 
 person_key <- function(authors) {
@@ -24,7 +24,7 @@ person_rows <- function(corpus) {
 }
 
 # key -> the name shown. Namesakes are told apart by their given name, from
-# their most used full name ("Toval A. (Ambrosio)", "Toval A. (Angel)"); by
+# their most used full name ("Selrosgar B. (Bruno)", "Selrosgar B. (Beatriz)"); by
 # their identifier when it is unknown or the same.
 person_labels <- function(rows) {
   if (!nrow(rows)) return(character())

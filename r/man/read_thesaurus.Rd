@@ -7,7 +7,7 @@
 read_thesaurus(source)
 }
 \arguments{
-\item{source}{A named character vector (\code{c(PV = "photovoltaics")}), a
+\item{source}{A named character vector (\code{c(SVM = "support vector machines")}), a
 two-column table, or a two-column file (\code{label} and
 \verb{replace by}, tab, comma or semicolon separated).}
 }
@@ -20,7 +20,8 @@ are followed to their end.
 Read a keyword thesaurus
 }
 \examples{
-read_thesaurus(c(PV = "photovoltaics", "solar cells" = "photovoltaics"))
+read_thesaurus(c(SVM = "support vector machines",
+                 SDEE = "software development effort estimation"))
 path <- tempfile(fileext = ".csv")
 writeLines(c("keyword,replace_by", "ann,neural networks"), path)
 read_thesaurus(path)

@@ -21,19 +21,19 @@ corpus defines it, always the same way). \code{character()}: your thesaurus
 alone.}
 
 \item{thesaurus}{Your merges, the only place for synonyms: a named vector
-(\code{c(PV = "photovoltaics")}), a two-column table, or a two-column file
+(\code{c(SVM = "support vector machines")}), a two-column table, or a two-column file
 (\code{label} / \verb{replace by}). An empty replacement removes the keyword.}
 
 \item{terms}{Keywords to remove; case, accents, punctuation and plural do
-not matter, \code{"therm*"} removes every keyword starting with "therm".}
+not matter, \code{"estimat*"} removes every keyword starting with "estimat".}
 }
 \value{
 \code{keyword_variants()}: a data frame with keyword (as written),
 replace_by, rule, documents and evidence. The others: a new corpus.
 }
 \description{
-Authors write one concept in many ways ("Phase change materials",
-"phase-change material", "PCM"). \code{keyword_variants()} lists the merges the
+Authors write one concept in many ways ("Support vector machines",
+"support-vector machine", "SVM"). \code{keyword_variants()} lists the merges the
 automatic rules propose, to read before applying them; saved and corrected
 by hand, the table becomes your thesaurus. \code{apply_thesaurus()} returns a
 new corpus with your thesaurus applied first, then the rules.

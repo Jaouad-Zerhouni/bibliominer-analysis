@@ -33,16 +33,16 @@ ROWS = [
         "Author full names": "1:Varela, Ana (59990000001); 2:Okafor, Malik (59990000002); "
                              "3:El Tazari, Nora (59990000004)",
         "Author(s) ID": "1:59990000001; 2:59990000002; 3:59990000004",
-        "Title": "Phase change materials (PCMs) for building envelopes",
-        "Year": "2021", "Source title": "Energy and Buildings", "Cited by": "12",
+        "Title": "Support vector machines (SVMs) for software effort estimation",
+        "Year": "2021", "Source title": "Information and Software Technology", "Cited by": "12",
         "DOI": "10.5555/edge.1", "Affiliations": "; ".join([LAB_A, LAB_B, LAB_C]),
         "Authors with affiliations": f"Varela A., {LAB_A}; [2 affiliations] Okafor M., {LAB_B}, "
                                      f"{LAB_C}; El Tazari N., {LAB_C}",
-        "Abstract": "We study phase change materials (PCMs) and phase change materials (PCM) "
-                    "in thermal energy storage (TES) and thermal energy storage (TES).",
-        "Author Keywords": "Phase change material (PCM); PCMs; Thermal energy storage; "
-                           "phase-change materials; Building envelope",
-        "References": "ref1 | 10.1016/j.enbuild.2019.01.001 | 2019 | Lane, Moss | "
+        "Abstract": "We study support vector machines (SVMs) and support vector machines (SVM) "
+                    "in software effort estimation (SEE) and software effort estimation (SEE).",
+        "Author Keywords": "Support vector machine (SVM); SVMs; Software effort estimation; "
+                           "support-vector machines; Case-based reasoning",
+        "References": "ref1 | 10.1016/j.infsof.2019.01.001 | 2019 | Lane, Moss | "
                       "A guided tour of tree ensembles; ref2 |  | 2015 | Ali A. | "
                       "On \"Software engineering\"; ref3 | broken",
         "Language of Original Document": "English", "Document Type": "Article",
@@ -56,18 +56,18 @@ ROWS = [
         "Authors": "1:Wang Z.; 2:Li X.",
         "Author full names": "1:Wang, Zhi (59990000010); 2:Li, Xiao (59990000011)",
         "Author(s) ID": "1:59990000010; 2:59990000011",
-        "Title": "Evolution of grain supply in the Qinghai-Tibet Plateau; [近 30 年来青藏高原粮食供需平衡格局演变]",
-        "Year": "2020", "Source title": "Acta Geographica Sinica", "Cited by": "",
+        "Title": "Deep learning for software defect prediction; [基于深度学习的软件缺陷预测]",
+        "Year": "2020", "Source title": "Journal of Software", "Cited by": "",
         "DOI": "10.5555/edge.2",
-        "Affiliations": "College of Resources, Lanzhou University, Lanzhou, China; "
-                        "Institute of Geography, Chinese Academy of Sciences, Beijing, China",
-        "Authors with affiliations": "Wang Z., College of Resources, Lanzhou University, "
-                                     "Lanzhou, China; Li X., Institute of Geography, Chinese "
+        "Affiliations": "College of Computer Science, Lanzhou University, Lanzhou, China; "
+                        "Institute of Software, Chinese Academy of Sciences, Beijing, China",
+        "Authors with affiliations": "Wang Z., College of Computer Science, Lanzhou University, "
+                                     "Lanzhou, China; Li X., Institute of Software, Chinese "
                                      "Academy of Sciences, Beijing, China",
-        "Abstract": "Grain supply and demand balance on the plateau over thirty years.",
-        "Author Keywords": "粮食安全; grain supply; Qinghai-Tibet Plateau; 青藏高原",
-        "References": "Ali A.; Brandt C., A systematic literature review of grain, Journal of "
-                      "Food, 31, (2019); Chen Y., Land use change, Geography, 12, pp. 1-9, "
+        "Abstract": "Software defect prediction with deep neural networks on open-source projects.",
+        "Author Keywords": "软件缺陷预测; defect prediction; deep learning; 深度学习",
+        "References": "Ali A.; Brandt C., A systematic literature review of defect prediction, "
+                      "Journal of Systems, 31, (2019); Chen Y., Transfer learning, Software, 12, pp. 1-9, "
                       "(2017), 10.1000/xyz.123.",
         "Language of Original Document": "Chinese", "Document Type": "Article",
         "Source": "Scopus", "EID": "2-s2.0-85000000002", "Databases": "Scopus",
@@ -76,12 +76,12 @@ ROWS = [
         "Authors": "1:Martínez-Olmo J.L.; 2:Durand P.",
         "Author full names": "1:Martínez-Olmo, José Luis (59990000020); 2:Durand, Paul",
         "Author(s) ID": "1:59990000020",
-        "Title": "Energía solar en edificios",
-        "Year": "2022", "Source title": "Energy and Buildings", "Cited by": "3",
+        "Title": "Aprendizaje automático en la ingeniería del software",
+        "Year": "2022", "Source title": "Information and Software Technology", "Cited by": "3",
         "DOI": "10.5555/edge.3", "Affiliations": LAB_C + "; " + LAB_K,
         "Authors with affiliations": f"Martínez-Olmo J.L., {LAB_C}; Durand P., {LAB_K}",
-        "Abstract": "Solar energy in buildings: thermal energy storage and building envelope.",
-        "Author Keywords": "énergie solaire; Paracetamol; stockage thermique; Building envelope",
+        "Abstract": "Machine learning in software engineering: software effort estimation and case-based reasoning.",
+        "Author Keywords": "apprentissage automatique; Paracetamol; estimation de l'effort; Case-based reasoning",
         "Language of Original Document": "Spanish; French", "Document Type": "Review",
         "Source": "Scopus", "EID": "",
     },
@@ -89,12 +89,12 @@ ROWS = [
         "Authors": "1:Martinez-Olmo J.L.; 2:Okafor M.; 3:Zhang X.",
         "Author full names": "Martinez-Olmo, J.L. (59990000020); Zhang, X.",
         "Author(s) ID": "59990000020; 59990000002",
-        "Title": "Thermal comfort (PMV) of PCM walls",
-        "Year": "2023.0", "Source title": "Building and Environment", "Cited by": "x",
+        "Title": "Effort estimation (COCOMO) with SVM models",
+        "Year": "2023.0", "Source title": "Journal of Systems and Software", "Cited by": "x",
         "DOI": "", "Affiliations": LAB_A,
         "Authors with affiliations": f"Martinez-Olmo J.L., {LAB_A}; Okafor M., {LAB_A}",
-        "Abstract": "Thermal comfort with phase change materials (PCM) in walls.",
-        "Author Keywords": "Thermal comfort (PMV); PCM; machine learning; Machine Learning",
+        "Abstract": "Effort estimation with support vector machines (SVM) in industry.",
+        "Author Keywords": "Effort estimation (COCOMO); SVM; machine learning; Machine Learning",
         "Language of Original Document": "", "Document Type": "Conference Paper",
         "Publication Stage": "Article in press", "Source": "Web of Science", "EID": "",
         "Databases": "Web of Science",
@@ -103,13 +103,13 @@ ROWS = [
         "Authors": "1:Zhang X.",
         "Author full names": "1:Zhang, Xu",
         "Author(s) ID": "",
-        "Title": "Machine learning for thermal energy storage",
-        "Year": "2024", "Source title": "Applied Energy", "Cited by": "0",
+        "Title": "Machine learning for software effort estimation",
+        "Year": "2024", "Source title": "Expert Systems with Applications", "Cited by": "0",
         "DOI": "10.5555/edge.5",
         "Affiliations": "parent 1: Independent researcher, site: virtual, country: France",
         "Authors with affiliations": "Zhang X., parent 1: Independent researcher, "
                                      "site: virtual, country: France",
-        "Abstract": "Machine learning (ML) models of thermal energy storage (TES).",
+        "Abstract": "Machine learning (ML) models of software effort estimation (SEE).",
         "Author Keywords": "",
         "Language of Original Document": "English", "Document Type": "Article",
         "Source": "Scopus", "EID": "2-s2.0-85000000005",

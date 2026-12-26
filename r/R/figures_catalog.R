@@ -60,6 +60,51 @@ hbar <- function(table, label, values, n = NULL, value_label = "", sort = TRUE) 
 
 # The `n` values most present in the two periods or groups together: each
 # period's top `n` makes up to twice as many rows.
+# Two periods or groups side by side, the bars named after them and the rows after the field
+# compared.
+two_bars <- function(table, n, field, first, second) {
+  t <- compared_top(table, n)
+  if (!is.null(t) && nrow(t)) {
+    names(t)[names(t) == "documents_first"] <- first
+    names(t)[names(t) == "documents_second"] <- second
+  }
+  spec <- hbar(t, "value", c(first, second), sort = FALSE, value_label = "Documents")
+  if (!is.null(spec)) spec$y_label <- axis_title(sub("s$", "", field))
+  spec
+}
+
+period_name <- function(period) {
+  p <- c(as.list(period), list(NULL, NULL))[1:2]
+  lo <- p[[1]]
+  hi <- p[[2]]
+  if (is.null(lo) && is.null(hi)) return("All years")
+  if (is.null(lo)) return(paste("Until", hi))
+  if (is.null(hi)) return(paste("From", lo))
+  if (lo == hi) as.character(lo) else paste0(lo, "-", hi)
+}
+
+# A specialisation compares several row values: with a single one, every index is 0 by
+# definition and the figure would say nothing.
+several_rows <- function(table, unit) {
+  if (!is.null(table) && nrow(table) && data.table::uniqueN(table$row) < 2) {
+    stop(sprintf("a specialisation compares several %s; this corpus has only one with enough documents (%s)",
+                 unit, table$row[1]), call. = FALSE)
+  }
+  table
+}
+
+# A fitted curve below 0 is not drawn: a count cannot be negative.
+not_negative <- function(table, columns) {
+  if (is.null(table) || !nrow(table)) return(table)
+  table <- as.data.frame(table)
+  for (col in intersect(columns, names(table))) {
+    v <- suppressWarnings(as.numeric(table[[col]]))
+    v[!is.na(v) & v < 0] <- NA
+    table[[col]] <- v
+  }
+  table
+}
+
 compared_top <- function(table, n) {
   if (is.null(table) || !nrow(table)) return(table)
   total <- as.numeric(table$documents_first) + as.numeric(table$documents_second)
@@ -417,14 +462,16 @@ build_catalog <- function() {
       function(c, o) lines_spec(trend_forecast(c, o$horizon, o$model)$table, "year", c("documents", "fitted"),
                                 "Documents"), "trend_forecast(horizon, model)", list(horizon = 5, model = "linear"))
   add("laws-of-growth", "Laws of growth fitted to the cumulative count", "Indicators",
-      function(c, o) lines_spec(growth_models(c)$table, "year",
+      function(c, o) lines_spec(not_negative(growth_models(c)$table,
+                                             c("linear", "exponential", "logistic", "gompertz")),
+                                "year",
                                 c("cumulative", "linear", "exponential", "logistic", "gompertz"),
                                 "Cumulative documents"), "growth_models()")
   add("top-cited-share", "Share in the 10 % most cited of their year and type", "Documents",
       function(c, o) hbar(top_cited_share(c, o$unit),
                           c(authors = "author", institutions = "institution",
                             countries = "country", sources = "source")[[o$unit]],
-                          "pp_top", value_label = "Documents in the top 10 % (%)"),
+                          "pp_top", value_label = "Documents in the top decile (%)"),
       "top_cited_share(unit)", list(unit = "countries"))
   add("authors-per-document-over-time", "Authors per document over time", "Indicators",
       function(c, o) lines_spec(collaboration_over_time(c), "year", "authors_per_document"),
@@ -577,16 +624,16 @@ build_catalog <- function() {
   }, "cross_table('institutions', 'keywords', n_rows, n_columns)", list(n_rows = 10, n_columns = 10))
   add("country-specialization", "Countries' specialisation by theme (RSI)", "Countries",
       function(c, o) {
-        heat(specialization(c, "countries", "keywords", o$n_rows, o$n_columns), "rsi",
-             diverging = TRUE)
-      }, "specialization('countries', 'keywords', n_rows, n_columns)",
-      list(n_rows = 10, n_columns = 10))
+        heat(several_rows(specialization(c, "countries", "keywords", o$n_rows, o$n_columns,
+                                         o$min_documents), "countries"), "rsi", diverging = TRUE)
+      }, "specialization('countries', 'keywords', n_rows, n_columns, min_documents)",
+      list(n_rows = 10, n_columns = 10, min_documents = 5))
   add("institution-specialization", "Institutions' specialisation by theme (RSI)",
       "Institutions", function(c, o) {
-        heat(specialization(c, "institutions", "keywords", o$n_rows, o$n_columns), "rsi",
-             diverging = TRUE)
-      }, "specialization('institutions', 'keywords', n_rows, n_columns)",
-      list(n_rows = 10, n_columns = 10))
+        heat(several_rows(specialization(c, "institutions", "keywords", o$n_rows, o$n_columns,
+                                         o$min_documents), "institutions"), "rsi", diverging = TRUE)
+      }, "specialization('institutions', 'keywords', n_rows, n_columns, min_documents)",
+      list(n_rows = 10, n_columns = 10, min_documents = 5))
   for (u in list(c("countries", "Countries"), c("institutions", "Institutions"))) local({
     unit <- u[1]
     add(paste0("collaboration-matrix-", unit), paste0("Collaboration matrix: ", unit), u[2],
@@ -594,13 +641,13 @@ build_catalog <- function() {
         sprintf("collaboration_matrix('%s', n)", unit), list(n = 15))
   })
   add("period-comparison", "Ranking in two periods", "Compare periods", function(c, o) {
-    hbar(compared_top(compare_periods(c, o$first, o$second, o$field, o$n), o$n), "value",
-         c("documents_first", "documents_second"), sort = FALSE)
+    two_bars(compare_periods(c, o$first, o$second, o$field, o$n), o$n, o$field,
+             period_name(o$first), period_name(o$second))
   }, "compare_periods(first, second, field, n)",
   list(first = c(2015, 2019), second = c(2020, 2024), field = "keywords", n = 20))
   add("group-comparison", "Ranking in two groups", "Compare groups", function(c, o) {
-    hbar(compared_top(compare_groups(c, o$first, o$second, o$field, o$n), o$n), "value",
-         c("documents_first", "documents_second"), sort = FALSE)
+    two_bars(compare_groups(c, o$first, o$second, o$field, o$n), o$n, o$field,
+             "First group", "Second group")
   }, "compare_groups(first, second, field, n)",
   list(first = list(doc_types = "Article"), second = list(doc_types = "Review"),
        field = "keywords", n = 20))

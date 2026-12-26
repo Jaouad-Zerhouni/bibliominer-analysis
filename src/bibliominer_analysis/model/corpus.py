@@ -229,19 +229,19 @@ class Corpus:
         (``countries="Germany"``).
 
         `keywords`: the documents carrying one of these author keywords (case,
-        accents, punctuation and plural do not matter; ``"therm*"`` for every
-        keyword starting with "therm").
+        accents, punctuation and plural do not matter; ``"estimat*"`` for every
+        keyword starting with "estimat").
 
         `text`: the documents in which one of these terms is written, as a whole
         word or phrase, in `text_fields` (title, abstract, author keywords);
-        ``"facade*"`` also finds "facades". Several terms: any of them; for all of
+        ``"classifier*"`` also finds "classifiers". Several terms: any of them; for all of
         them, chain the filters::
 
             >>> ai = corpus.filter(text=["artificial intelligence", "machine learning"])
             >>> ai.production_by_year()
 
         `authors`: the documents signed by one of these authors, by Scopus
-        identifier ("57193920001", the safe way) or name ("Zhang X.", every
+        identifier ("57000000009", the safe way) or name ("Wenmormor F.", every
         namesake). `institutions`: the documents with one of these organisations,
         parent or unit (case, accents and punctuation do not matter).
 
@@ -433,20 +433,20 @@ class Corpus:
                                                 "acronym")) -> "Corpus":
         """A new corpus with one name per concept in the author keywords.
 
-        ``thesaurus``: your merges, the only place for synonyms ("PV" ->
-        "photovoltaics"): a dict, a two-column table, or a two-column file
+        ``thesaurus``: your merges, the only place for synonyms ("SDEE" ->
+        "software development effort estimation"): a dict, a two-column table, or a two-column file
         (``label`` / ``replace by``, tab, comma or semicolon separated). An empty
         replacement removes the keyword.
 
         ``rules``: the automatic merges read from the corpus, applied after yours:
         ``spelling`` (case, accents, hyphens), ``plural`` (only when the singular is
         a keyword of the corpus too), ``acronym`` (only when the corpus defines it,
-        always the same way: "phase change material (PCM)"). ``rules=()``: your
+        always the same way: "support vector machine (SVM)"). ``rules=()``: your
         thesaurus alone.
 
         Every analysis of the new corpus reads the merged keywords::
 
-            >>> merged = corpus.apply_thesaurus({"PV": "photovoltaics"})
+            >>> merged = corpus.apply_thesaurus({"SVM": "support vector machines"})
             >>> merged.figure("co-word-network", path="co_word.png")
         """
         from ..io import thesaurus as thes
@@ -459,8 +459,8 @@ class Corpus:
     def without_keywords(self, terms: Union[str, Iterable[str]]) -> "Corpus":
         """A new corpus without these author keywords, the search query's terms
         above all (every document carries them). Case, accents, punctuation and
-        plural do not matter ("PCM" also removes "PCMs"); ``"therm*"`` removes
-        every keyword starting with "therm". The documents stay. Apply the
+        plural do not matter ("SVM" also removes "SVMs"); ``"estimat*"`` removes
+        every keyword starting with "estimat". The documents stay. Apply the
         thesaurus first to remove a concept in all its forms."""
         from ..io import thesaurus as thes
         return Corpus(thes.without_keywords(self, terms), source_path=self.source_path,
@@ -474,7 +474,7 @@ class Corpus:
 
             >>> corpus.production_by_topic({
             ...     "AI": ["artificial intelligence", "machine learning", "deep learning"],
-            ...     "Green facade": ["green facade*", "living wall*"]})
+            ...     "Effort estimation": ["effort estimat*", "cost estimat*"]})
 
         ``by_year=True``: topic, year, documents, share of the year's
         documents (%); ``by_year=False``: topic, documents, share of the
@@ -1362,7 +1362,7 @@ class Corpus:
         """The "Network lab" network (same options as `network`) written as
         GraphML or GEXF, with the positions of the package's map::
 
-            >>> corpus.export_network("co_word.gexf", "keywords", exclude=["PCM"])
+            >>> corpus.export_network("co_word.gexf", "keywords", exclude=["machine learning"])
         """
         graph = self.network(unit, top_n, min_weight, normalization, kind=kind,
                              level=level, resolution=resolution, exclude=exclude,

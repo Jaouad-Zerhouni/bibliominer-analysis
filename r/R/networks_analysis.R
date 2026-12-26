@@ -307,8 +307,10 @@ normalize_network <- function(graph, method = "association") {
     inclusion = c_ / pmin(si, sj),
     equivalence = (c_ * c_) / (si * sj))
   value[si <= 0 | sj <= 0] <- 0
-  e$raw_weight <- as.integer(trunc(c_))
-  e$weight <- py_round(value, 6)
+  e$raw_weight <- if (all(c_ == trunc(c_))) as.integer(c_) else c_
+  # Six significant digits, as Python: association strengths are often below 1e-6, which six
+  # decimals would turn into 0.
+  e$weight <- as.numeric(sprintf("%.6g", value))
   e <- e[py_order(-e$weight), ]
   rownames(e) <- NULL
   graph$edges <- e

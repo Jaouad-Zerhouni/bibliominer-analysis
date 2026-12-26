@@ -35,6 +35,7 @@ COMPARISON_UNITS <- c("countries", "institutions")
 #' @param rows,columns,field Among "authors", "keywords", "sources",
 #'   "countries", "institutions".
 #' @param n_rows,n_columns,n How many values are kept.
+#' @param min_documents For `specialization()`, the documents a row value needs to be kept.
 #' @param unit "countries" or "institutions".
 #' @param first,second Two periods, `c(first_year, last_year)`; for
 #'   `compare_groups()`, two lists of arguments of [filter_corpus()].
@@ -81,7 +82,7 @@ cross_table <- function(corpus, rows = "countries", columns = "keywords", n_rows
 #' @rdname comparison
 #' @export
 specialization <- function(corpus, rows = "countries", columns = "keywords", n_rows = 10,
-                           n_columns = 10) {
+                           n_columns = 10, min_documents = 1) {
   check_corpus(corpus)
   check_flow_field(rows)
   check_flow_field(columns)
@@ -95,10 +96,12 @@ specialization <- function(corpus, rows = "countries", columns = "keywords", n_r
   by_row <- by_row[eid %in% both]
   by_col <- by_col[eid %in% both]
   total <- length(both)
-  top_rows <- top_values(by_row, n_rows)
-  top_cols <- top_values(by_col, n_columns)
   row_n <- by_row[, .N, by = "v"]
   col_n <- by_col[, .N, by = "v"]
+  # A row value needs `min_documents` documents: with one or two, every theme it lacks reads -1.
+  top_rows <- top_values(by_row[v %in% row_n$v[row_n$N >= min_documents]], n_rows)
+  if (!length(top_rows)) return(empty)
+  top_cols <- top_values(by_col, n_columns)
   m <- merge(by_row[v %in% top_rows], by_col[v %in% top_cols], by = "eid",
              allow.cartesian = TRUE, sort = FALSE)
   pairs <- m[, list(documents = .N), by = list(row = v.x, column = v.y)]

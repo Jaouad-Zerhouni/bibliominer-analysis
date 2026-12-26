@@ -2,8 +2,8 @@
 abstract, the author keywords.
 
 - a term is a whole word or phrase; case and accents do not matter, nor the
-  space or hyphen between words ("phase change" finds "Phase-change");
-- a final ``*`` continues the word: ``facade*`` finds "facades";
+  space or hyphen between words ("case based" finds "Case-based");
+- a final ``*`` continues the word: ``classifier*`` finds "classifiers";
 - several terms: a document written with any of them.
 """
 
@@ -32,7 +32,7 @@ def _as_list(terms: Terms) -> List[str]:
 
 def documents_with_keywords(corpus, terms: Terms) -> Set[str]:
     """The documents carrying one of the author keywords ``terms`` (case,
-    accents, punctuation and plural do not matter; ``therm*`` for a prefix)."""
+    accents, punctuation and plural do not matter; ``estimat*`` for a prefix)."""
     k = corpus.keywords
     if k.empty:
         return set()
@@ -126,8 +126,8 @@ def production_by_topic(corpus, topics: Topics, by_year: bool = True,
     """Documents per topic, a topic being a list of terms (see the module).
 
     ``topics``: ``{"Artificial intelligence": ["artificial intelligence",
-    "machine learning"], "Green facade": ["green facade*", "vertical
-    garden*"]}``, or a list of terms (each its own topic).
+    "machine learning"], "Effort estimation": ["effort estimat*", "cost
+    estimat*"]}``, or a list of terms (each its own topic).
 
     ``by_year=True``: one row per (topic, year) with ``documents`` and
     ``share`` (% of that year's documents), every year present.

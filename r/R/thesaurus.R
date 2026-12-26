@@ -22,7 +22,7 @@ THESAURUS_HEADERS <- c("label", "keyword", "term", "variant", "from", "word")
 ACRONYM_AGREEMENT <- 0.8
 # ... when the corpus defines it at least this many times...
 ACRONYM_MIN_DEFINITIONS <- 2
-# ... and only with at least this many letters: "EC", "PV" or "AI" mean too much.
+# ... and only with at least this many letters: "AI", "ML" or "RF" mean too much.
 ACRONYM_MIN_LETTERS <- 3
 
 # A word character: letter, digit or underscore, in any script.
@@ -58,8 +58,8 @@ singular_forms <- function(term) {
 #' Matching key of the thesaurus
 #'
 #' The key a user's term is matched on: the term up to case, accents, spaces,
-#' hyphens and punctuation, in the singular, so that "PCM" also finds "PCMs"
-#' and "phase change material" finds "Phase-change materials".
+#' hyphens and punctuation, in the singular, so that "SVM" also finds "SVMs"
+#' and "support vector machine" finds "Support-vector machines".
 #'
 #' @param term A character vector.
 #' @return A character vector of keys.
@@ -148,14 +148,15 @@ read_thesaurus_rows <- function(source) {
 
 #' Read a keyword thesaurus
 #'
-#' @param source A named character vector (`c(PV = "photovoltaics")`), a
+#' @param source A named character vector (`c(SVM = "support vector machines")`), a
 #'   two-column table, or a two-column file (`label` and
 #'   `replace by`, tab, comma or semicolon separated).
 #' @return A named character vector: loose key of the variant -> replacement.
 #'   An empty replacement removes the keyword; chains ("A" -> "B", "B" -> "C")
 #'   are followed to their end.
 #' @examples
-#' read_thesaurus(c(PV = "photovoltaics", "solar cells" = "photovoltaics"))
+#' read_thesaurus(c(SVM = "support vector machines",
+#'                SDEE = "software development effort estimation"))
 #' path <- tempfile(fileext = ".csv")
 #' writeLines(c("keyword,replace_by", "ann,neural networks"), path)
 #' read_thesaurus(path)
@@ -180,7 +181,7 @@ read_thesaurus <- function(source) {
 }
 
 # The acronym without its plural "s", if `text` is one: two capitals at least,
-# no space ("PCM", "PCMs", "MOF", "CO2"... not "Gas", not "pH").
+# no space ("SVM", "SVMs", "LSTM", "BERT"... not "Gas", not "pH").
 acronym_core <- function(text) {
   t <- py_strip(text)
   if (is.na(t) || !nzchar(t) || grepl(" ", t, fixed = TRUE)) return(NA_character_)
@@ -582,7 +583,7 @@ wildcard_prefix <- function(term) {
 }
 
 # Which keywords are one of `terms`, up to case, accents, punctuation and
-# plural; "therm*" matches every keyword starting with "therm".
+# plural; "estimat*" matches every keyword starting with "estimat".
 keyword_match <- function(keywords, terms) {
   terms <- as.character(terms)
   terms <- terms[nzchar(py_strip(terms))]

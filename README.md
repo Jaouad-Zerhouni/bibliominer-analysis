@@ -77,7 +77,7 @@ application to use the package.
 a new corpus, every method then works on it:
 
 ```python
-corpus = Corpus.from_csv("corpus_cleaned.csv")        # say 2020-2025
+corpus = Corpus.from_csv("corpus_cleaned.csv")        # say 2014-2025
 recent = corpus.filter(years=(2023, 2025))              # only 2023-2025
 articles = recent.filter(doc_types=["Article"], countries=["Morocco"])
 ```
@@ -87,16 +87,16 @@ whole word or phrase, in the title, abstract or author keywords; case,
 accents and hyphens do not matter, and `*` continues a word:
 
 ```python
-ai = corpus.filter(text=["artificial intelligence", "machine learning", "neural network*"])
-ai.production_by_year()                                   # AI articles per year
-corpus.filter(keywords=["phase change material*"])        # by author keyword
-corpus.filter(authors=["57193920001"], institutions=["Mohammed V University"])
-corpus.production_by_topic({"Green facade": ["green facade*", "living wall*"],
-                            "Double skin": ["double skin facade*"]})   # per year
+ml = corpus.filter(text=["machine learning", "deep learning", "neural network*"])
+ml.production_by_year()                                   # documents per year
+corpus.filter(keywords=["effort estimation"])             # by author keyword
+corpus.filter(authors=["57000000009"], institutions=["Royal University of Rabat"])
+corpus.production_by_topic({"Effort estimation": ["effort estimation", "cost estimation"],
+                            "Defect prediction": ["defect prediction", "fault prediction"]})
 ```
 
-**One name per concept.** Authors write a concept in many ways ("Phase
-change materials", "phase-change material", "PCM", "PCMs"). The thesaurus
+**One name per concept.** Authors write a concept in many ways ("Support
+vector machines", "support-vector machine", "SVM", "SVMs"). The thesaurus
 merges them, from rules read in the corpus itself (spelling, plural,
 acronyms the corpus defines) and from your own file for synonyms (two columns, `label` and `replace by`, separated
 by a tab, a comma or a semicolon; an empty replacement removes the keyword).
@@ -104,11 +104,11 @@ Read the proposed merges before applying them:
 
 ```python
 # my_thesaurus.txt, one merge per line:   label<TAB>replace by
-#   PCM            phase change material
-#   PV             photovoltaics
+#   SVM            support vector machines
+#   CBR            case-based reasoning
 corpus.keyword_variants().to_csv("thesaurus.csv", index=False)   # read, correct
 merged = corpus.apply_thesaurus("my_thesaurus.txt")              # yours, then the rules
-merged = merged.without_keywords(["phase change material"])      # the query's terms
+merged = merged.without_keywords(["machine learning"])           # the query's terms
 merged.figure("thematic-map", path="map.png")
 ```
 
@@ -131,7 +131,7 @@ in the cleaned file; every exclusion is computed by applying its rule:
 
 ```python
 steps = [
-    ("Published after 2025", {"years": (2006, 2025)}),
+    ("Published after 2025", {"years": (2014, 2025)}),
     ("Not an article or review", {"doc_types": ["Article", "Review"]}),
     ("Not in English", {"languages": ["English"]}),
     ("Off-topic after reading", ["2-s2.0-85000000001"], "eligibility")]   # EIDs set aside
@@ -144,7 +144,7 @@ corpus.figure("prisma", steps=steps, path="prisma.png")    # the diagram
 reviewer, with the positions and communities of the package's figure:
 
 ```python
-corpus.export_network("keywords.gexf", "keywords", exclude=["PCM"])   # or .graphml
+corpus.export_network("keywords.gexf", "keywords", exclude=["machine learning"])   # or .graphml
 corpus.figure("co-citation-references", path="cocitation.graphml")
 ```
 

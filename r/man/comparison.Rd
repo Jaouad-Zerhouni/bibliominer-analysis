@@ -22,7 +22,8 @@ specialization(
   rows = "countries",
   columns = "keywords",
   n_rows = 10,
-  n_columns = 10
+  n_columns = 10,
+  min_documents = 1
 )
 
 collaboration_matrix(corpus, unit = "countries", n = 15)
@@ -38,6 +39,8 @@ compare_groups(corpus, first, second, field = "keywords", n = 20)
 "countries", "institutions".}
 
 \item{n_rows, n_columns, n}{How many values are kept.}
+
+\item{min_documents}{For \code{specialization()}, the documents a row value needs to be kept.}
 
 \item{unit}{"countries" or "institutions".}
 

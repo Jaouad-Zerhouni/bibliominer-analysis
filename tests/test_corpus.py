@@ -31,7 +31,7 @@ def mini() -> Corpus:
             "Authors": "1:Okafor M.",
             "Author full names": "1:Okafor, Maya (222)",
             "Author(s) ID": "1:222",
-            "Affiliations": ("parent 1: Moulay Ismail University, city: Meknes, country: Morocco; "
+            "Affiliations": ("parent 1: Polytechnic University of Meknes, city: Meknes, country: Morocco; "
                              "parent 1: University of Murcia, city: Murcia, country: Spain"),
             "Author Keywords": "machine learning",
             "References": "ref1 | 10.9/x | 2015 | Doe J. | Old paper ; ref2 | | | | Raw ref",

@@ -1,8 +1,8 @@
 """Authors named as people read them.
 
-Observed on a Web of Science corpus: "Hosni, Mohamed (0000-0001-7336-4276)" shown as a full
-name (only a Scopus identifier was taken out of the brackets), and the two "Toval A." of the
-corpus shown with their ORCID beside the name instead of their given names.
+A full name followed by an identifier of any kind ("Varela, Ana (0000-0002-1825-0097)")
+loses the identifier, not only a Scopus one; two namesakes are told apart by their given
+names before their identifiers.
 """
 from __future__ import annotations
 
@@ -26,22 +26,22 @@ def _row(full, ids):
 
 
 def test_an_identifier_of_any_kind_leaves_the_full_name(tmp_path):
-    c = _corpus(tmp_path, [_row([("Hosni M.", "Hosni, Mohamed"), ("Misnevs B.", "Misnevs, Boriss"),
-                                 ("Puptsau A.", "Puptsau, Aliaksander"), ("Idri A.", "Idri, Ali")],
-                                ["0000-0001-7336-4276", "AAY-6684-2020", "A5065979239", "6602789810"])])
+    c = _corpus(tmp_path, [_row([("Varela A.", "Varela, Ana"), ("Okafor M.", "Okafor, Malik"),
+                                 ("Tornel E.", "Tornel, Elif"), ("Argar D.", "Argar, Dimitri")],
+                                ["0000-0002-1825-0097", "ABC-1234-2020", "A5000000001", "59990000003"])])
     a = c.tables()["authors"]
-    assert a["full_name"].tolist() == ["Hosni, Mohamed", "Misnevs, Boriss", "Puptsau, Aliaksander",
-                                       "Idri, Ali"]
-    assert a["scopus_id"].tolist() == ["0000-0001-7336-4276", "AAY-6684-2020", "A5065979239",
-                                       "6602789810"]
+    assert a["full_name"].tolist() == ["Varela, Ana", "Okafor, Malik", "Tornel, Elif",
+                                       "Argar, Dimitri"]
+    assert a["scopus_id"].tolist() == ["0000-0002-1825-0097", "ABC-1234-2020", "A5000000001",
+                                       "59990000003"]
 
 
 def test_namesakes_are_told_apart_by_their_given_names(tmp_path):
     c = _corpus(tmp_path, [
-        _row([("Toval A.", "Toval, Ambrosio")], ["0000-0002-8273-5937"]),
-        _row([("Toval A.", "Toval, Ambrosio")], ["0000-0002-8273-5937"]),
-        _row([("Toval A.", "Toval, Angel")], ["0000-0003-4798-1216"])])
-    assert c.top_authors(n=None)["author"].tolist() == ["Toval A. (Ambrosio)", "Toval A. (Angel)"]
+        _row([("Selrosgar B.", "Selrosgar, Bruno")], ["0000-0002-1825-0097"]),
+        _row([("Selrosgar B.", "Selrosgar, Bruno")], ["0000-0002-1825-0097"]),
+        _row([("Selrosgar B.", "Selrosgar, Beatriz")], ["0000-0000-0000-0002"])])
+    assert c.top_authors(n=None)["author"].tolist() == ["Selrosgar B. (Bruno)", "Selrosgar B. (Beatriz)"]
 
 
 def test_the_identifier_when_the_given_names_are_the_same(tmp_path):

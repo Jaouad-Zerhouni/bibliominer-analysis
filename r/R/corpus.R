@@ -183,14 +183,14 @@ as_terms <- function(x) if (is.null(x)) NULL else as.character(unlist(x))
 #' @param doc_types,countries,sources Values of the document type, the
 #'   affiliation country and the source title.
 #' @param keywords The documents carrying one of these author keywords (case,
-#'   accents, punctuation and plural do not matter; `"therm*"` for every
-#'   keyword starting with "therm").
+#'   accents, punctuation and plural do not matter; `"estimat*"` for every
+#'   keyword starting with "estimat").
 #' @param text The documents in which one of these terms is written, as a
-#'   whole word or phrase, in `text_fields`; `"facade*"` also finds "facades".
+#'   whole word or phrase, in `text_fields`; `"classifier*"` also finds "classifiers".
 #'   For all the terms, chain the filters.
 #' @param text_fields Among "title", "abstract", "keywords".
-#' @param authors Scopus identifiers ("57193920001", the safe way) or names
-#'   ("Zhang X.", every namesake then).
+#' @param authors Scopus identifiers ("57000000009", the safe way) or names
+#'   ("Wenmormor F.", every namesake then).
 #' @param institutions Organisations, parent or unit (case, accents and
 #'   punctuation do not matter).
 #' @param languages The documents written in one of these languages, and those
@@ -372,8 +372,8 @@ excluded_eids <- function(corpus, exclude, text_fields) {
 
 #' One name per concept in the author keywords
 #'
-#' Authors write one concept in many ways ("Phase change materials",
-#' "phase-change material", "PCM"). `keyword_variants()` lists the merges the
+#' Authors write one concept in many ways ("Support vector machines",
+#' "support-vector machine", "SVM"). `keyword_variants()` lists the merges the
 #' automatic rules propose, to read before applying them; saved and corrected
 #' by hand, the table becomes your thesaurus. `apply_thesaurus()` returns a
 #' new corpus with your thesaurus applied first, then the rules.
@@ -386,10 +386,10 @@ excluded_eids <- function(corpus, exclude, text_fields) {
 #'   corpus defines it, always the same way). `character()`: your thesaurus
 #'   alone.
 #' @param thesaurus Your merges, the only place for synonyms: a named vector
-#'   (`c(PV = "photovoltaics")`), a two-column table, or a two-column file
+#'   (`c(SVM = "support vector machines")`), a two-column table, or a two-column file
 #'   (`label` / `replace by`). An empty replacement removes the keyword.
 #' @param terms Keywords to remove; case, accents, punctuation and plural do
-#'   not matter, `"therm*"` removes every keyword starting with "therm".
+#'   not matter, `"estimat*"` removes every keyword starting with "estimat".
 #' @return `keyword_variants()`: a data frame with keyword (as written),
 #'   replace_by, rule, documents and evidence. The others: a new corpus.
 #' @examples

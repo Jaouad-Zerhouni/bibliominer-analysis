@@ -224,8 +224,8 @@ def city_hierarchy(corpus, n: Optional[int] = 40) -> pd.DataFrame:
 
     ``share_of_country``: the city's share of its country's production.
     ``institution_affiliations``: every institution of the city with its number
-    of affiliations, most frequent first ("Mohammed V University (26); National
-    School of Mineral Industry (12)"); ``top_institution`` is the first.
+    of affiliations, most frequent first ("Royal University of Rabat (56); Northern
+    University of Rabat (30)"); ``top_institution`` is the first.
     """
     cols = ["country", "city", "institutions", "documents", "top_institution",
             "share_of_country", "institution_affiliations"]

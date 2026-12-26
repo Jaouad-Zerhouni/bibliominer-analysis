@@ -1,5 +1,13 @@
 # bibliominerAnalysis (development version)
 
+* Units (`level = "subparent"`): one unit's name under two institutions now names two units,
+  "Faculty of Sciences (University A)", in rankings, impact tables and networks; they were added
+  up.
+* Same results as the Python package where they had drifted apart: `concentration()` gives the
+  distinct `documents` and the entity-document `assignments`; normalised network weights keep six
+  significant digits (association strengths below 1e-6 no longer read 0) and fractional raw
+  weights are no longer truncated; `specialization()` takes `min_documents`; the comparison
+  figures name their bars after the periods or groups; a fitted growth curve below 0 is not drawn.
 * Two new filters in `filter_corpus()`: `funded` (documents with Funding Details or
   Funding Texts filled, or the others) and `collaboration` ("single",
   "national", "international").

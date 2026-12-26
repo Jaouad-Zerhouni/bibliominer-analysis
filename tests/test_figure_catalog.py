@@ -22,7 +22,7 @@ def _aff(parent, city, country):
     return "parent 1: %s, city: %s, country: %s" % (parent, city, country)
 
 
-RABAT = _aff("Mohammed V University", "Rabat", "Morocco")
+RABAT = _aff("Royal University of Rabat", "Rabat", "Morocco")
 MADRID = _aff("Universidad Politecnica", "Madrid", "Spain")
 PARIS = _aff("Sorbonne University", "Paris", "France")
 

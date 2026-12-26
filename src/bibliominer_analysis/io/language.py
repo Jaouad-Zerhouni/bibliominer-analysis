@@ -4,7 +4,7 @@
   brackets ("...; [近 30 年来...]"). The English part is read; the original is
   kept in `title_original`.
 - Author keywords: a keyword plainly in another language is set aside and
-  counted, so that "énergie solaire" does not stand beside "solar energy".
+  counted, so that "apprentissage automatique" does not stand beside "machine learning".
   It is in another language when it uses another script, or when none of
   its words appears in the corpus's own English text (titles, abstracts,
   keywords). Only the keywords of articles not written in English alone

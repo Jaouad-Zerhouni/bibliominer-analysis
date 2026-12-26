@@ -1,6 +1,5 @@
-"""Indicators added after the outside review of December 2026: trend test,
-laws of growth, and the indicators that follow. Each against a value worked
-out by hand or a series built to have a known answer."""
+"""Trend test, laws of growth and the indicators that follow, each against a
+value worked out by hand or a series built to have a known answer."""
 
 from __future__ import annotations
 
@@ -150,20 +149,20 @@ def test_top_cited_groups_by_year_and_type():
 
 
 def test_specialization_by_hand():
-    # Four documents with a country and a keyword. Morocco: 2 of 3 on "solar";
+    # Four documents with a country and a keyword. Morocco: 2 of 3 on "svm";
     # the corpus: 2 of 4. AI = (2/3) / (2/4) = 4/3, RSI = (1/3) / (7/3) = 1/7.
     rows = [
-        _doc(0, **{"Author Keywords": "solar"}),
-        _doc(1, **{"Author Keywords": "solar"}),
+        _doc(0, **{"Author Keywords": "svm"}),
+        _doc(1, **{"Author Keywords": "svm"}),
         _doc(2, **{"Author Keywords": "wind"}),
         _doc(3, **{"Author Keywords": "wind",
                    "Affiliations": "parent 1: V, city: Y, country: Spain"}),
     ]
     t = Corpus.from_dataframe(pd.DataFrame(rows)).specialization("countries", "keywords")
-    cell = t[(t["row"] == "Morocco") & (t["column"] == "solar")].iloc[0]
+    cell = t[(t["row"] == "Morocco") & (t["column"] == "svm")].iloc[0]
     assert cell["activity_index"] == round(4 / 3, 2)
     assert cell["rsi"] == round(1 / 7, 3)
-    spain = t[(t["row"] == "Spain") & (t["column"] == "solar")].iloc[0]
+    spain = t[(t["row"] == "Spain") & (t["column"] == "svm")].iloc[0]
     assert spain["documents"] == 0 and spain["rsi"] == -1.0
 
 
@@ -298,7 +297,7 @@ def test_bare_acronym_joins_its_funder():
 
 
 def test_topic_model_separates_two_vocabularies():
-    a = "solar panels photovoltaic efficiency inverter"
+    a = "neural network training gradient optimizer"
     b = "protein folding enzyme kinetics membrane"
     rows = [_doc(i, 2020 + i % 3, Abstract=(a if i < 6 else b) + " sample%d" % (i % 2))
             for i in range(12)]

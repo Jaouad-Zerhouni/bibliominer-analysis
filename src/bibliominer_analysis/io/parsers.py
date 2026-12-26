@@ -14,9 +14,9 @@ from . import schema as S
 _INDEX_RE = re.compile(S.AUTHOR_INDEX_PATTERN)
 _AWA_MULTI_RE = re.compile(S.AWA_MULTI_AFFILIATION_PATTERN)
 #: "Varela, Ana (59990000001)" -> name + Scopus identifier
-# "Hosni, Mohamed (57189341317)": the identifier in brackets after a full name, of any kind
-# the cleaning writes there (Scopus, ORCID, ResearcherID, OpenAlex). A Web of Science
-# author's ORCID left in the name showed "Hosni, Mohamed (0000-0001-7336-4276)" as his name.
+# "Varela, Ana (0000-0002-1825-0097)": the identifier in brackets after a full name, of any
+# kind the cleaning writes there (Scopus, ORCID, ResearcherID, OpenAlex), never kept in
+# the name.
 _FULLNAME_RE = re.compile(r"^(.*?)\s*\((\d{5,}|\d{4}-\d{4}-\d{4}-\d{3}[\dX]"
                           r"|[A-Z]{1,4}-\d{4}-\d{4}|A\d{5,})\)\s*$")
 
@@ -255,8 +255,8 @@ def author_affiliation_positions(block: str,
     """The affiliations of one author, read from their "Authors with
     affiliations" block: [(position in the Affiliations column, text)].
 
-    An author can have several in one block (``Okafor M., subparent: ENSIAS,
-    ..., country: Morocco, subparent: ENSAM, ...``); each is matched to the
+    An author can have several in one block (``Okafor M., subparent: Data Science Lab,
+    ..., country: Morocco, subparent: School of Computing, ...``); each is matched to the
     identical affiliation of the document, never by rank. Raw Scopus export:
     the document's affiliations whose text appears in the block. Nothing found:
     one entry without a position, keeping the text.
@@ -289,7 +289,7 @@ def _labelled_positions(parts: List[str], doc_affs) -> list:
 def _raw_positions(parts: List[str], doc_affs) -> list:
     """Raw export: the document's affiliations whose text appears in the
     author's block. The longest are kept first, and one that falls inside a kept
-    match is left out ("ENSAM, University Moulay Ismail of Meknes" is the end of
+    match is left out ("School of Engineering, University of Lisbon" is the end of
     a longer affiliation).
     """
     tail = ", ".join(parts[1:]).lower()

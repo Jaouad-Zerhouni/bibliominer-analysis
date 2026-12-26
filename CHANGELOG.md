@@ -2,6 +2,9 @@
 
 ## 0.2.2 (2026-12-24)
 
+* Units (`level="subparent"`): one unit's name under two institutions now names
+  two units, "Faculty of Sciences (University A)" and "Faculty of Sciences
+  (University B)", in rankings, impact tables and networks; they were added up.
 * `Corpus.filter(actors_only=True)`: with `countries`, `cities` or
   `institutions`, keeps the same documents but only the authors and
   affiliations of the places chosen, not every co-author of those documents.
@@ -40,6 +43,8 @@
   width; thematic-map labels avoid the other bubbles.
 * `funders()`, `funding_summary()` and their figures no longer fail with pandas 3
   (a funder without acronym read as a missing value).
+* Documentation: the README and the docstrings take their examples from the
+  example corpus (machine learning in software engineering).
 
 ## 0.2.1 (2026-12-15)
 

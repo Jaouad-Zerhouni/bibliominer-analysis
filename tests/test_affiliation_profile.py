@@ -5,8 +5,8 @@ import pytest
 
 from bibliominer_analysis import Corpus
 
-A = "subparent: ENSIAS, parent 1: Mohammed V University, city: Rabat, country: Morocco"
-B = "subparent: ENSAM, parent 1: Moulay Ismail University, city: Meknes, country: Morocco"
+A = "subparent: School of Computing, parent 1: Royal University of Rabat, city: Rabat, country: Morocco"
+B = "subparent: School of Engineering, parent 1: Polytechnic University of Meknes, city: Meknes, country: Morocco"
 C = "subparent: FS, parent 1: University of Murcia, city: Murcia, country: Spain"
 
 

@@ -9,10 +9,10 @@ import pandas as pd
 from bibliominer_analysis import Corpus
 from bibliominer_analysis.io import parsers as P
 
-ENSIAS = "subparent: ENSIAS, parent 1: Mohammed V University, city: Rabat, country: Morocco"
+COMPUTING = "subparent: School of Computing, parent 1: Royal University of Rabat, city: Rabat, country: Morocco"
 MURCIA = ("subparent: Faculty of Computer Science, parent 1: University of Murcia, "
           "city: Murcia, country: Spain")
-ENSAM = "subparent: ENSAM, parent 1: Moulay Ismail University, city: Meknès, country: Morocco"
+ENGINEERING = "subparent: School of Engineering, parent 1: Polytechnic University of Meknes, city: Meknès, country: Morocco"
 JOINT = ("subparent: LIRMM, parent 1: University of Montpellier, parent 2: CNRS, "
          "city: Montpellier, country: France")
 
@@ -30,11 +30,11 @@ def _doc(i, affs, awa="", authors="1:Doe J.", **extra):
 
 def _okafor_paper():
     return _doc(
-        1, "; ".join([ENSIAS, MURCIA, ENSAM]),
+        1, "; ".join([COMPUTING, MURCIA, ENGINEERING]),
         authors="1:Okafor M.; 2:Prado de Luna J.M.; 3:Varela A.",
-        awa="; ".join([f"Okafor M., {ENSIAS}, {ENSAM}",
+        awa="; ".join([f"Okafor M., {COMPUTING}, {ENGINEERING}",
                        f"Prado de Luna J.M., {MURCIA}",
-                       f"Varela A., {ENSIAS}"]))
+                       f"Varela A., {COMPUTING}"]))
 
 
 def test_an_author_with_two_affiliations_keeps_both():
@@ -44,7 +44,7 @@ def test_an_author_with_two_affiliations_keeps_both():
 
 
 def test_the_next_authors_keep_their_own_affiliation():
-    """Varela, 3rd author, does not take ENSAM Meknès, affiliation no. 3."""
+    """Varela, 3rd author, does not take School of Engineering Meknès, affiliation no. 3."""
     c = Corpus.from_dataframe(pd.DataFrame([_okafor_paper()]))
     link = c.author_affiliations.merge(c.affiliations, on=["eid", "aff_pos"])
     cities = dict(zip(link["position"].astype(int).astype(str) + link["city"],
@@ -58,15 +58,15 @@ def test_a_second_affiliation_starting_with_parent_1_is_split():
     goes back in the label order after "country"."""
     cairo = "parent 1: African Disaster Mitigation Research Center, city: Cairo, country: Egypt"
     blocks = P.author_affiliation_positions(
-        f"Corbin M., {ENSIAS}, {cairo}", P.parse_affiliations(f"{ENSIAS}; {cairo}"))
+        f"Corbin M., {COMPUTING}, {cairo}", P.parse_affiliations(f"{COMPUTING}; {cairo}"))
     assert [pos for pos, _ in blocks] == [1, 2]
 
 
 def test_a_raw_scopus_export_matches_by_text():
-    affs = "ENSIAS, Mohammed V University, Rabat, Morocco; ENSAM, Moulay Ismail University, Meknes, Morocco"
+    affs = "School of Computing, Royal University of Rabat, Rabat, Morocco; School of Engineering, Polytechnic University of Meknes, Meknes, Morocco"
     blocks = P.author_affiliation_positions(
-        "Okafor M., ENSAM, Moulay Ismail University, Meknes, Morocco, "
-        "ENSIAS, Mohammed V University, Rabat, Morocco",
+        "Okafor M., School of Engineering, Polytechnic University of Meknes, Meknes, Morocco, "
+        "School of Computing, Royal University of Rabat, Rabat, Morocco",
         P.parse_affiliations(affs))
     assert [pos for pos, _ in blocks] == [2, 1]
 
@@ -109,13 +109,13 @@ def test_a_parent_2_equal_to_parent_1_counts_once():
 
 
 def test_a_short_affiliation_inside_a_longer_one_is_not_a_second_rattachement():
-    """An affiliation that ends another one: "ENSAM, University Moulay Ismail
-    of Meknes" is the end of "IEST Research Team, AIDTM Laboratory, ENSAM,
-    University Moulay Ismail of Meknes". The first author keeps two
+    """An affiliation that ends another one: "School of Engineering, Polytechnic University
+    of Meknes" is the end of "Software Engineering Group, Data Science Lab, School of Engineering,
+    Polytechnic University of Meknes". The first author keeps two
     affiliations, not three."""
-    long_aff = ("IEST Research Team, AIDTM Laboratory, ENSAM, "
-                "University Moulay Ismail of Meknes, Meknes, Morocco")
-    short_aff = "ENSAM, University Moulay Ismail of Meknes, Meknes, Morocco"
+    long_aff = ("Software Engineering Group, Data Science Lab, School of Engineering, "
+                "Polytechnic University of Meknes, Meknes, Morocco")
+    short_aff = "School of Engineering, Polytechnic University of Meknes, Meknes, Morocco"
     rabat = "MMCS Research Team, LMAID, ENSMR, Rabat, Morocco"
     affs = P.parse_affiliations("; ".join([long_aff, rabat, short_aff]))
 

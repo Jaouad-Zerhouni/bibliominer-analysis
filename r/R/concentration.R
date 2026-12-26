@@ -48,8 +48,9 @@ lorenz <- function(values, points = 40) {
   data.frame(population_share = np_round(100 * pop, 2), value_share = np_round(100 * cum, 2))
 }
 
-# Documents per entity, for the requested unit.
+# Documents per entity, for the requested unit; attribute `documents`: the distinct documents.
 unit_series <- function(corpus, unit) {
+  with_docs <- function(n, eid) structure(n, documents = data.table::uniqueN(eid))
   if (unit == "authors") {
     a <- corpus$authors
     a <- a[nonblank(a$name)]
@@ -57,12 +58,12 @@ unit_series <- function(corpus, unit) {
     a <- data.table::copy(a)
     a[, key := person_key(a)]
     a <- a[!duplicated(a[, c("key", "eid")])]
-    return(a[, .N, by = "key"]$N)
+    return(with_docs(a[, .N, by = "key"]$N, a$eid))
   }
   if (unit == "sources") {
     d <- corpus$documents
     d <- d[!is.na(d$eid) & nonblank(d$source)]
-    return(d[, list(n = data.table::uniqueN(eid)), by = "source"]$n)
+    return(with_docs(d[, list(n = data.table::uniqueN(eid)), by = "source"]$n, d$eid))
   }
   frame <- switch(unit,
     institutions = {
@@ -75,7 +76,7 @@ unit_series <- function(corpus, unit) {
   if (is.null(frame)) return(integer())
   frame <- frame[!is.na(eid) & nonblank(v)]
   if (!nrow(frame)) return(integer())
-  unique(frame)[, list(n = data.table::uniqueN(eid)), by = "v"]$n
+  with_docs(unique(frame)[, list(n = data.table::uniqueN(eid)), by = "v"]$n, frame$eid)
 }
 
 #' @rdname gini
@@ -83,7 +84,8 @@ unit_series <- function(corpus, unit) {
 concentration <- function(corpus, unit = "authors") {
   check_corpus(corpus)
   s <- unit_series(corpus, unit)
-  empty <- list(unit = unit, entities = 0L, documents = 0L, gini = NULL, cr4 = NULL,
+  empty <- list(unit = unit, entities = 0L, documents = 0L, assignments = 0L, gini = NULL,
+                cr4 = NULL,
                 cr10 = NULL, top_share_10pct = NULL, top_share_20pct = NULL,
                 entities_for_80pct = NULL, hhi = NULL, hhi_equivalent = NULL,
                 lorenz = lorenz(numeric()))
@@ -96,7 +98,9 @@ concentration <- function(corpus, unit = "authors") {
   top20 <- max(1L, as.integer(round(0.2 * n)))
   hhi <- sum((values / total)^2)
   reach <- which(cumsum(values) >= 0.8 * total)[1]
-  list(unit = unit, entities = n, documents = as.integer(total), gini = gini(values),
+  # Distinct documents; `assignments` counts each entity of a document (three authors: three).
+  list(unit = unit, entities = n, documents = as.integer(attr(s, "documents")),
+       assignments = as.integer(total), gini = gini(values),
        cr4 = np_round(100 * sum(utils::head(values, 4)) / total, 1),
        cr10 = np_round(100 * sum(utils::head(values, 10)) / total, 1),
        top_share_10pct = np_round(100 * sum(utils::head(values, top10)) / total, 1),
@@ -113,7 +117,8 @@ concentration_summary <- function(corpus) {
   rows <- lapply(CONCENTRATION_UNITS, function(u) {
     r <- concentration(corpus, u)
     na <- function(v) if (is.null(v)) NA_real_ else v
-    data.frame(unit = u, entities = r$entities, documents = r$documents, gini = na(r$gini),
+    data.frame(unit = u, entities = r$entities, documents = r$documents,
+               assignments = r$assignments, gini = na(r$gini),
                cr4 = na(r$cr4), cr10 = na(r$cr10), top_share_10pct = na(r$top_share_10pct),
                top_share_20pct = na(r$top_share_20pct),
                entities_for_80pct = na(r$entities_for_80pct), hhi = na(r$hhi),

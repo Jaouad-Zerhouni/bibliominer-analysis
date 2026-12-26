@@ -1,8 +1,8 @@
 # Documents selected by what they are about.
 #
 # A term is a whole word or phrase; case and accents do not matter, nor the
-# space or hyphen between words ("phase change" finds "Phase-change"); a final
-# `*` continues the word ("facade*" finds "facades"); several terms: a
+# space or hyphen between words ("case based" finds "Case-based"); a final
+# `*` continues the word ("classifier*" finds "classifiers"); several terms: a
 # document written with any of them.
 
 TEXT_FIELDS <- c("title", "abstract", "keywords")

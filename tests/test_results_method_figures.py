@@ -109,16 +109,16 @@ def test_coupling_does_not_pick_the_reviews():
 
 
 def test_domain_words_are_not_stop_words():
-    rows = [_doc(i, 2020, abstract="The thermal performance of the numerical model "
-                 "and its experimental validation.") for i in range(3)]
+    rows = [_doc(i, 2020, abstract="The predictive performance of the regression model "
+                 "and its empirical validation.") for i in range(3)]
     c = _corpus(rows)
     terms = set(c.top_terms("abstract", 2, n=None, min_documents=1)["term"])
-    assert {"thermal performance", "numerical model", "experimental validation"} <= terms
+    assert {"predictive performance", "regression model", "empirical validation"} <= terms
     from bibliominer_analysis.metrics.text import STOPWORDS
     fewer = set(c.top_terms("abstract", 2, n=None, min_documents=1,
-                            stopwords=STOPWORDS | {"thermal"})["term"])
-    assert "thermal performance" not in fewer
-    assert "thermal performance" not in set(c.top_terms(
+                            stopwords=STOPWORDS | {"predictive"})["term"])
+    assert "predictive performance" not in fewer
+    assert "predictive performance" not in set(c.top_terms(
         "abstract", 2, n=None, min_documents=1, extra_stopwords=["performance"])["term"])
 
 
@@ -179,76 +179,78 @@ def test_the_two_collaboration_indices_have_two_names():
 
 # Method
 
-PCM_ROWS = [
-    _doc(1, kws="Phase change materials; Thermal energy storage",
-         abstract="We use phase change materials (PCMs) in walls."),
-    _doc(2, kws="PCM; Building", abstract="A phase change material (PCM) is tested "
-         "for its energy consumption (EC)."),
-    _doc(3, kws="phase-change material; Phase change material (PCM)"),
-    _doc(4, kws="Phase change material; Electrochromic (EC); Thermal comfort (PMV)",
-         abstract="Energy consumption (EC) falls; energy consumption (EC) again."),
-    _doc(5, kws="EC; Glass; Glasses", abstract="The energy consumption (EC) of offices."),
+SVM_ROWS = [
+    _doc(1, kws="Support vector machines; Software effort estimation",
+         abstract="We use support vector machines (SVMs) on past projects."),
+    _doc(2, kws="SVM; Industry", abstract="A support vector machine (SVM) is tested "
+         "for its absolute error (AE)."),
+    _doc(3, kws="support-vector machine; Support vector machine (SVM)"),
+    _doc(4, kws="Support vector machine; Absolute error (AE); Effort estimation (COCOMO)",
+         abstract="Absolute error (AE) falls; absolute error (AE) again."),
+    _doc(5, kws="AE; Dataset; Datasets", abstract="The absolute error (AE) of estimates."),
 ]
 
 
 def test_variants_read_from_the_corpus():
-    v = _corpus(PCM_ROWS).keyword_variants().set_index("keyword")
-    for form in ("Phase change materials", "PCM", "phase-change material",
-                 "Phase change material (PCM)"):
-        assert v.loc[form, "replace_by"] == "Phase change material", form
-    assert v.loc["PCM", "rule"] == "acronym" and "defined" in v.loc["PCM", "evidence"]
-    assert v.loc["Glasses", "replace_by"] == "Glass"
+    v = _corpus(SVM_ROWS).keyword_variants().set_index("keyword")
+    for form in ("Support vector machines", "SVM", "support-vector machine",
+                 "Support vector machine (SVM)"):
+        assert v.loc[form, "replace_by"] == "Support vector machine", form
+    assert v.loc["SVM", "rule"] == "acronym" and "defined" in v.loc["SVM", "evidence"]
+    assert v.loc["Datasets", "replace_by"] == "Dataset"
     # A keyword defining its acronym keeps its meaning; one that does not, stays.
-    assert v.loc["Electrochromic (EC)", "replace_by"] == "Electrochromic"
-    assert "Thermal comfort (PMV)" not in v.index
+    assert v.loc["Absolute error (AE)", "replace_by"] == "Absolute error"
+    assert "Effort estimation (COCOMO)" not in v.index
     # Two letters: never merged automatically, however often it is defined.
-    assert "EC" not in v.index
+    assert "AE" not in v.index
 
 
 def test_a_connective_left_by_a_keyword_list_does_not_name_the_merge():
-    rows = [_doc(1, kws="Thermo-hydraulic performance"), _doc(3, kws="Thermo-hydraulic performance"),
-            _doc(2, kws="Thermo hydraulic performance; And Thermo hydraulic performance (THP)")]
+    rows = [_doc(1, kws="Cross-project defect prediction"),
+            _doc(3, kws="Cross-project defect prediction"),
+            _doc(2, kws="Cross project defect prediction; "
+                 "And Cross project defect prediction (CPDP)")]
     v = _corpus(rows).keyword_variants().set_index("keyword")
-    assert v.loc["And Thermo hydraulic performance (THP)", "replace_by"] \
-        == "Thermo-hydraulic performance"
+    assert v.loc["And Cross project defect prediction (CPDP)", "replace_by"] \
+        == "Cross-project defect prediction"
 
 
 def test_an_acronym_defined_once_is_not_merged():
-    rows = [_doc(1, kws="PCM; LHTES", abstract="A latent heat thermal energy storage (LHTES) unit."),
-            _doc(2, kws="LHTES"),
-            _doc(3, kws="PCM", abstract="Phase change materials (PCMs) here, "
-                 "phase change material (PCM) there.")]
+    rows = [_doc(1, kws="SVM; LSTM", abstract="A long short-term memory (LSTM) network."),
+            _doc(2, kws="LSTM"),
+            _doc(3, kws="SVM", abstract="Support vector machines (SVMs) here, "
+                 "support vector machine (SVM) there.")]
     v = _corpus(rows).keyword_variants().set_index("keyword")
-    assert "LHTES" not in v.index                         # defined once
-    assert v.loc["PCM", "replace_by"].lower() == "phase change materials"
+    assert "LSTM" not in v.index                          # defined once
+    assert v.loc["SVM", "replace_by"].lower() == "support vector machines"
 
 
 def test_apply_thesaurus_merges_then_every_analysis_reads_it(tmp_path):
-    c = _corpus(PCM_ROWS)
+    c = _corpus(SVM_ROWS)
     merged = c.apply_thesaurus()
     top = merged.top_keywords(1).iloc[0]
-    assert (top["keyword"], top["documents"]) == ("Phase change material", 4)
+    assert (top["keyword"], top["documents"]) == ("Support vector machine", 4)
     # The user's file, tab-separated with a header, and an empty replacement removes.
     path = tmp_path / "thesaurus.txt"
-    path.write_text("label\treplace by\nBuilding\tBuildings sector\nGlass\t\n", encoding="utf-8")
+    path.write_text("label\treplace by\nIndustry\tSoftware industry\nDataset\t\n", encoding="utf-8")
     mine = c.apply_thesaurus(path, rules=())
     words = set(mine.keywords["keyword"])
-    assert "Buildings sector" in words and "Glass" not in words and "PCM" in words
+    assert "Software industry" in words and "Dataset" not in words and "SVM" in words
     with pytest.raises(ValueError):
         c.apply_thesaurus(rules=("stemming",))
 
 
 def test_query_terms_excluded_everywhere():
-    rows = [_doc(i, 2018 + i % 4, kws="PCM; topic %d; shared %d" % (i % 3, i % 2))
+    rows = [_doc(i, 2018 + i % 4, kws="SVM; topic %d; shared %d" % (i % 3, i % 2))
             for i in range(12)]
     c = _corpus(rows)
-    graph = c.co_word(50, 1, exclude=["pcm"])
-    assert "pcm" not in {n["id"] for n in graph["nodes"]}
-    assert not (c.without_keywords(["PCMs"]).keywords["keyword"] == "PCM").any()
-    assert "PCM" not in c.thematic_map(min_weight=1, exclude=["PCM"])["clusters"]["terms"].str.cat()
-    assert all("PCM" not in str(n["terms"])
-               for n in c.thematic_evolution(cuts=(2019,), min_weight=1, exclude=["PCM"])["nodes"])
-    assert "PCM" not in set(c.trend_topics(min_documents=1, exclude=["PCM"])["keyword"])
+    graph = c.co_word(50, 1, exclude=["svm"])
+    assert "svm" not in {n["id"] for n in graph["nodes"]}
+    assert not (c.without_keywords(["SVMs"]).keywords["keyword"] == "SVM").any()
+    assert "SVM" not in c.thematic_map(min_weight=1, exclude=["SVM"])["clusters"]["terms"].str.cat()
+    assert all("SVM" not in str(n["terms"])
+               for n in c.thematic_evolution(cuts=(2019,), min_weight=1, exclude=["SVM"])["nodes"])
+    assert "SVM" not in set(c.trend_topics(min_documents=1, exclude=["SVM"])["keyword"])
     assert not c.without_keywords(["top*"]).keywords["keyword"].str.startswith("topic").any()
 
 
@@ -375,13 +377,13 @@ def test_quartile_of_the_year_of_publication(tmp_path):
 def themed():
     rows = []
     for i in range(30):
-        group = ["solar; panel; pv", "storage; battery; pcm", "comfort; window; glazing"][i % 3]
+        group = ["svm; kernel; svr", "testing; fault; bug", "cloud; container; docker"][i % 3]
         rows.append(_doc(i, 2006 + i % 21, kws=group + "; query term",
                          affs=["parent 1: U, city: X, country: China",
                                "parent 1: V, city: Y, country: Spain",
                                "parent 1: W, city: Z, country: Morocco"][i % 3],
-                         refs="Baboo Lesh Gowreesunker | 10.1/%d | 2013 | Baboo Lesh "
-                              "Gowreesunker | A long title on phase change materials" % (i % 4)
+                         refs="Elif Tornel Morwenlan | 10.1/%d | 2013 | Elif Tornel "
+                              "Morwenlan | A long title on support vector machines" % (i % 4)
                               + ";other | 10.1/z | 2010 | Smith J. | Another long title"))
     return _corpus(rows)
 
@@ -409,9 +411,9 @@ def test_world_map_classes():
 
 def test_network_labels_keep_the_year():
     from bibliominer_analysis.figures.network import short_label
-    label = short_label("Baboo Lesh Gowreesunker (2013) · A long title")
+    label = short_label("Ana Lucia Quinlanmorvel (2013) · A long title")
     assert label.endswith("… (2013)") and len(label) <= 28
-    assert short_label("Baboo Lesh Gowreesunker (2013)", 0) == "Baboo Lesh Gowreesunker (2013)"
+    assert short_label("Ana Lucia Quinlanmorvel (2013)", 0) == "Ana Lucia Quinlanmorvel (2013)"
 
 
 def test_network_files(themed, tmp_path):
@@ -430,17 +432,17 @@ def test_network_files(themed, tmp_path):
 
 
 def test_filter_by_subject_author_and_institution(themed):
-    assert len(themed.filter(keywords=["batter*"])) == 10
-    assert len(themed.filter(text=["storage", "solar"])) == 20
+    assert len(themed.filter(keywords=["fault*"])) == 10
+    assert len(themed.filter(text=["testing", "svm"])) == 20
     assert len(themed.filter(institutions=["v"])) == 10
     assert len(_corpus([_doc(1, authors="1:A.; 2:B.", ids="1:9; 2:8"), _doc(2)])
                .filter(authors=["9"])) == 1
-    topics = themed.production_by_topic({"Storage": ["storage"], "PV": ["pv", "solar"]},
+    topics = themed.production_by_topic({"Testing": ["testing"], "SVM": ["svr", "svm"]},
                                         by_year=False).set_index("topic")["documents"]
-    assert topics.to_dict() == {"Storage": 10, "PV": 10}
-    yearly = themed.production_by_topic(["storage"])
+    assert topics.to_dict() == {"Testing": 10, "SVM": 10}
+    yearly = themed.production_by_topic(["testing"])
     assert set(yearly.columns) == {"topic", "year", "documents", "share"}
-    assert themed.figure("topics-per-year", dpi=40, topics=["storage", "pv"]).startswith(PNG)
+    assert themed.figure("topics-per-year", dpi=40, topics=["testing", "svr"]).startswith(PNG)
     with pytest.raises(ValueError, match="no data without topics"):
         themed.figure("documents-by-topic", dpi=40)
 

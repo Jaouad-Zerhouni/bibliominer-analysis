@@ -28,25 +28,25 @@ def _aff(sub, parent, country="Morocco"):
 def corpus() -> Corpus:
     """Two universities, four laboratories."""
     return Corpus.from_dataframe(pd.DataFrame([
-        _doc(1, _aff("LMAID", "Moulay Ismail University"), 2020, 10),
-        _doc(2, _aff("LMAID", "Moulay Ismail University"), 2021, 4),
-        _doc(3, _aff("MOSI", "Moulay Ismail University"), 2021, 2),
-        _doc(4, _aff("ENSIAS", "Mohammed V University"), 2022, 6),
-        _doc(5, _aff("ENSIAS", "Mohammed V University"), 2022, 0),
+        _doc(1, _aff("LMAID", "Polytechnic University of Meknes"), 2020, 10),
+        _doc(2, _aff("LMAID", "Polytechnic University of Meknes"), 2021, 4),
+        _doc(3, _aff("MOSI", "Polytechnic University of Meknes"), 2021, 2),
+        _doc(4, _aff("School of Computing", "Royal University of Rabat"), 2022, 6),
+        _doc(5, _aff("School of Computing", "Royal University of Rabat"), 2022, 0),
     ]))
 
 
 def test_level_changes_the_analysed_object(corpus):
     parents = set(corpus.top_institutions(level="parent")["institution"])
     subs = set(corpus.top_institutions(level="subparent")["institution"])
-    assert parents == {"Moulay Ismail University", "Mohammed V University"}
-    assert subs == {"LMAID", "MOSI", "ENSIAS"}
+    assert parents == {"Polytechnic University of Meknes", "Royal University of Rabat"}
+    assert subs == {"LMAID", "MOSI", "School of Computing"}
 
 
 def test_counts_per_level(corpus):
     p = corpus.top_institutions(level="parent").set_index("institution")
     s = corpus.top_institutions(level="subparent").set_index("institution")
-    assert p.loc["Moulay Ismail University", "documents"] == 3   # 1 + 2 + 3
+    assert p.loc["Polytechnic University of Meknes", "documents"] == 3   # 1 + 2 + 3
     assert s.loc["LMAID", "documents"] == 2
     assert s.loc["MOSI", "documents"] == 1
 
@@ -56,13 +56,13 @@ def test_impact_per_level(corpus):
     # LMAID: citations 10 and 4 -> h = 2
     assert s.loc["LMAID", "citations"] == 14
     assert s.loc["LMAID", "h_index"] == 2
-    # ENSIAS: 6 and 0 -> h = 1
-    assert s.loc["ENSIAS", "h_index"] == 1
+    # School of Computing: 6 and 0 -> h = 1
+    assert s.loc["School of Computing", "h_index"] == 1
 
 
 def test_over_time_per_level(corpus):
     t = corpus.institutions_over_time(level="subparent")
-    assert set(t["institution"]) == {"LMAID", "MOSI", "ENSIAS"}
+    assert set(t["institution"]) == {"LMAID", "MOSI", "School of Computing"}
     lmaid = t[t["institution"] == "LMAID"].set_index("year")
     assert list(lmaid["cumulative"]) == [1, 2, 2]      # 2020, 2021, 2022
 
@@ -87,7 +87,7 @@ def test_network_per_level():
 
 def test_hierarchy(corpus):
     h = corpus.org_hierarchy()
-    mi = h[h["parent"] == "Moulay Ismail University"].set_index("subparent")
+    mi = h[h["parent"] == "Polytechnic University of Meknes"].set_index("subparent")
     assert set(mi.index) == {"LMAID", "MOSI"}
     assert mi.loc["LMAID", "documents"] == 2
     assert mi.loc["LMAID", "parent_documents"] == 3

@@ -65,11 +65,11 @@ def test_an_author_without_identifier_keeps_the_others_in_place(tmp_path):
     the place of each identifier ("2:..."), and each stays with its author."""
     row = dict(CLEAN, Authors="1:Antonio Sanchez J.; 2:Moros Valle B.",
                **{"Author full names": "1:Antonio Sanchez, Jose; 2:Moros Valle, Begona",
-                  "Author(s) ID": "2:0000-0002-3092-7654"})
+                  "Author(s) ID": "2:0000-0002-1825-0097"})
     authors = Corpus.from_csv(_write(tmp_path, [row])).tables()["authors"]
     # Missing is None under pandas 2 and NaN under pandas 3's string type.
     ids = [None if pd.isna(v) else v for v in authors["scopus_id"]]
-    assert ids == [None, "0000-0002-3092-7654"]
+    assert ids == [None, "0000-0002-1825-0097"]
 
 
 @pytest.mark.parametrize("ids", ["2:22; 1:11", "1:11; 1:22", "0:11"])

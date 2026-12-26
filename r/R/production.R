@@ -182,7 +182,23 @@ org_frame <- function(corpus, level = "parent") {
   a <- a[nonblank(a[[col]])]
   a <- a[a[[col]] != INDEPENDENT_LABEL]
   if (!nrow(a)) return(empty)
-  data.table::data.table(eid = a$eid, org = a[[col]], country = a$country, parent1 = a$parent1)
+  units_told_apart(data.table::data.table(eid = a$eid, org = a[[col]], country = a$country,
+                                          parent1 = a$parent1))
+}
+
+# One unit's name under two institutions names two units (the "Faculty of Sciences" of each
+# university): each takes its institution, "Faculty of Sciences (University A)", so no ranking
+# or network adds them up. A unit found under one institution keeps its name.
+units_told_apart <- function(out) {
+  has <- nonblank(out$parent1)
+  if (!any(has)) return(out)
+  parents <- py_strip(as.character(out$parent1))
+  per <- tapply(parents[has], out$org[has], function(x) length(unique(x)))
+  shared <- names(per)[per >= 2]
+  if (!length(shared)) return(out)
+  hit <- has & out$org %in% shared
+  out$org[hit] <- paste0(out$org[hit], " (", parents[hit], ")")
+  out
 }
 
 #' @rdname production

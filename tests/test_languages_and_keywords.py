@@ -8,17 +8,17 @@ from bibliominer_analysis.io.language import is_english, split_title
 
 def _corpus():
     rows = [
-        {"Title": "Solar energy towers", "Year": "2024", "EID": "e1",
-         "Abstract": "Solar energy plants with heliostat fields and storage.",
-         "Author Keywords": "solar energy; heliostat", "Index Keywords": "Solar power plants",
+        {"Title": "Neural network models", "Year": "2024", "EID": "e1",
+         "Abstract": "Neural network models with attention layers and training.",
+         "Author Keywords": "neural networks; attention", "Index Keywords": "Deep neural networks",
          "Language of Original Document": "English", "Authors": "1:Verda V."},
-        {"Title": "Heliostat optics; [Optique des héliostats]", "Year": "2023", "EID": "e2",
-         "Author Keywords": "heliostat; énergie solaire",
+        {"Title": "Attention mechanisms; [Mécanismes d'attention]", "Year": "2023", "EID": "e2",
+         "Author Keywords": "attention; réseaux de neurones",
          "Language of Original Document": "French", "Authors": "1:Rossi M."},
-        {"Title": "Grain supply; [粮食供需]", "Year": "2022", "EID": "e3",
-         "Author Keywords": "粮食安全; storage", "Index Keywords": "Food security",
+        {"Title": "Defect prediction; [缺陷预测]", "Year": "2022", "EID": "e3",
+         "Author Keywords": "软件缺陷; training", "Index Keywords": "Software defects",
          "Language of Original Document": "Chinese", "Authors": "1:Li W."},
-        {"Title": "Storage", "Year": "2022", "EID": "e4", "Author Keywords": "storage; Paracetamol",
+        {"Title": "Training", "Year": "2022", "EID": "e4", "Author Keywords": "training; Paracetamol",
          "Language of Original Document": "English; Spanish", "Authors": "1:Ruiz P."},
     ]
     return Corpus.from_dataframe(pd.DataFrame(rows))
@@ -29,24 +29,24 @@ def test_the_english_title_is_read_and_the_original_kept_apart():
     assert split_title("No original") == ("No original", "")
     c = _corpus()
     docs = c.documents.set_index("eid")
-    assert docs.loc["e2", "title"] == "Heliostat optics"
-    assert docs.loc["e2", "title_original"] == "Optique des héliostats"
+    assert docs.loc["e2", "title"] == "Attention mechanisms"
+    assert docs.loc["e2", "title_original"] == "Mécanismes d'attention"
 
 
 def test_index_keywords_are_never_read():
     kw = _corpus().keywords
     assert set(kw["kind"]) == {"author"}
-    assert not {"Solar power plants", "Food security"} & set(kw["keyword"])
+    assert not {"Deep neural networks", "Software defects"} & set(kw["keyword"])
 
 
 def test_keywords_in_another_language_are_set_aside_and_counted():
     c = _corpus()
     words = set(c.keywords["keyword"])
-    assert "énergie solaire" not in words and "粮食安全" not in words
+    assert "réseaux de neurones" not in words and "软件缺陷" not in words
     # A rare English word stays: the corpus simply did not write it elsewhere.
-    assert {"heliostat", "Paracetamol", "storage"} <= words
+    assert {"attention", "Paracetamol", "training"} <= words
     aside = c.keywords_set_aside()
-    assert set(aside["keyword"]) == {"énergie solaire", "粮食安全"}
+    assert set(aside["keyword"]) == {"réseaux de neurones", "软件缺陷"}
     assert c.main_information()["keywords_set_aside"] == 2
 
 
@@ -60,16 +60,16 @@ def test_the_number_of_languages_counts_each_language_of_a_document():
 def test_a_filtered_corpus_keeps_what_was_decided_on_the_whole():
     c = _corpus()
     sub = c.filter(years=[2023])
-    assert set(sub.keywords["keyword"]) == {"heliostat"}
-    assert set(sub.keywords_set_aside()["keyword"]) == {"énergie solaire"}
+    assert set(sub.keywords["keyword"]) == {"attention"}
+    assert set(sub.keywords_set_aside()["keyword"]) == {"réseaux de neurones"}
 
 
 def test_only_plainly_foreign_keywords_are_judged_foreign():
-    vocab = {"solar", "energy", "tower"}
-    assert not is_english("énergie solaire", vocab)
+    vocab = {"neural", "network", "model"}
+    assert not is_english("réseaux de neurones", vocab)
     assert not is_english("продовольственная безопасность", vocab)
     assert is_english("YOLACT", vocab) and is_english("δ13C", vocab)
-    assert is_english("solar tower", vocab)
+    assert is_english("neural model", vocab)
 
 
 def _bilingual():
@@ -107,20 +107,20 @@ def test_the_text_of_a_foreign_document_is_read_in_its_english_part_only():
 def test_a_document_losing_every_keyword_is_reported():
     c = _corpus()
     lost = c.documents_without_english_keywords()
-    # e3 keeps "storage"; e2 keeps "heliostat": nobody loses all of them.
+    # e3 keeps "training"; e2 keeps "attention": nobody loses all of them.
     assert lost.empty
-    rows = [{"Title": "Solar energy", "Year": "2024", "EID": "a", "Author Keywords": "solar energy",
-             "Abstract": "Solar energy plants.", "Language of Original Document": "English",
+    rows = [{"Title": "Neural networks", "Year": "2024", "EID": "a", "Author Keywords": "neural networks",
+             "Abstract": "Neural network models.", "Language of Original Document": "English",
              "Authors": "1:A B."},
-            {"Title": "Energía solar; [Energía solar]", "Year": "2024", "EID": "b",
-             "Author Keywords": "energía térmica; concentración parabólica",
+            {"Title": "Redes neuronales; [Redes neuronales]", "Year": "2024", "EID": "b",
+             "Author Keywords": "aprendizaje automático; redes neuronales profundas",
              "Language of Original Document": "Spanish", "Authors": "1:C D."}]
     c = Corpus.from_dataframe(pd.DataFrame(rows))
     assert list(c.documents_without_english_keywords()["eid"]) == ["b"]
     info = c.main_information()
     assert info["documents_without_english_keywords"] == 1
     assert info["documents_without_english_keywords_list"] == [
-        {"title": "Energía solar", "language": "Spanish"}]
+        {"title": "Redes neuronales", "language": "Spanish"}]
 
 
 def test_index_keywords_are_refused():

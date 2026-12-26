@@ -170,6 +170,24 @@ def _org_frame(corpus, level: str = "parent") -> pd.DataFrame:
         # are the same.
         "parent1": a["parent1"].to_numpy(),
     })
+    return units_told_apart(out)
+
+
+def units_told_apart(out: pd.DataFrame) -> pd.DataFrame:
+    """One unit's name under two institutions names two units (the "Faculty of Sciences" of
+    each university): each takes its institution, "Faculty of Sciences (University A)", so no
+    ranking or network adds them up. A unit found under one institution keeps its name."""
+    parents = out["parent1"].astype("string").str.strip()
+    has = (parents.notna() & (parents != "")).fillna(False).astype(bool)
+    if not has.any():
+        return out
+    per = pd.DataFrame({"org": out["org"][has], "p": parents[has]}).groupby("org")["p"].nunique()
+    shared = set(per[per >= 2].index)
+    if not shared:
+        return out
+    hit = has & out["org"].isin(shared)
+    out.loc[hit, "org"] = (out.loc[hit, "org"].map(str) + " ("
+                           + parents[hit].map(str) + ")").astype(object)
     return out
 
 

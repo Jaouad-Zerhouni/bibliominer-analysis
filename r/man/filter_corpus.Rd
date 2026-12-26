@@ -41,17 +41,17 @@ filter_corpus(
 affiliation country and the source title.}
 
 \item{keywords}{The documents carrying one of these author keywords (case,
-accents, punctuation and plural do not matter; \code{"therm*"} for every
-keyword starting with "therm").}
+accents, punctuation and plural do not matter; \code{"estimat*"} for every
+keyword starting with "estimat").}
 
 \item{text}{The documents in which one of these terms is written, as a
-whole word or phrase, in \code{text_fields}; \code{"facade*"} also finds "facades".
+whole word or phrase, in \code{text_fields}; \code{"classifier*"} also finds "classifiers".
 For all the terms, chain the filters.}
 
 \item{text_fields}{Among "title", "abstract", "keywords".}
 
-\item{authors}{Scopus identifiers ("57193920001", the safe way) or names
-("Zhang X.", every namesake then).}
+\item{authors}{Scopus identifiers ("57000000009", the safe way) or names
+("Wenmormor F.", every namesake then).}
 
 \item{institutions}{Organisations, parent or unit (case, accents and
 punctuation do not matter).}

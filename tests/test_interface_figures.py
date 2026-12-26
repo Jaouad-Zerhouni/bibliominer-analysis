@@ -118,11 +118,11 @@ def test_organisations_same_name_up_to_punctuation():
                      {"eid": [], "keyword": [], "kind": []})
     tables["affiliations"] = pd.DataFrame({
         "eid": ["d1", "d2", "d3", "d4"],
-        "subparent": ["Faculty of Sciences Oujda - FSO", "Faculty of Sciences Oujda - FSO",
-                      "Faculty of Sciences Oujda-FSO", "Facultad de Informática"],
-        "parent1": ["Mohammed 1st University"] * 3 + ["Universidad de Murcia"]})
+        "subparent": ["Faculty of Sciences - FOS", "Faculty of Sciences - FOS",
+                      "Faculty of Sciences-FOS", "Facultad de Informática"],
+        "parent1": ["Northern University of Rabat"] * 3 + ["Universidad de Murcia"]})
     out = unify_spellings(tables)["affiliations"]
-    assert list(out["subparent"][:3]) == ["Faculty of Sciences Oujda - FSO"] * 3
+    assert list(out["subparent"][:3]) == ["Faculty of Sciences - FOS"] * 3
     # A translation is not merged here: that is the cleaning's job.
     assert out["subparent"][3] == "Facultad de Informática"
 
@@ -143,7 +143,7 @@ def test_non_text_columns_untouched():
 @pytest.mark.parametrize("name, expected", [
     ("Morocco", True), ("United States", True), ("Russian Federation", True),
     ("Singapore", True), ("Hong Kong", True), ("Viet Nam", True), ("Kosovo", True),
-    ("University Moulay Ismail of Meknes", False), ("Meknes", False), ("", False),
+    ("Polytechnic University of Meknes", False), ("Meknes", False), ("", False),
 ])
 def test_country_recognition(name, expected):
     from bibliominer_analysis.io.countries import is_country
@@ -164,10 +164,10 @@ def test_raw_affiliation_without_recognised_country():
     """The last segment is a country only if it is one: otherwise the geography
     stays empty, and that segment is the organisation."""
     from bibliominer_analysis.io import parsers as P
-    r = P.parse_affiliation("LIMIE Laboratory, University Moulay Ismail of Meknes")
+    r = P.parse_affiliation("Software Engineering Laboratory, Polytechnic University of Meknes")
     assert r["country"] is None and r["city"] is None
-    assert r["parent1"] == "University Moulay Ismail of Meknes"
-    r = P.parse_affiliation("ENSIAS, Mohammed V University, Rabat, Morocco")
+    assert r["parent1"] == "Polytechnic University of Meknes"
+    r = P.parse_affiliation("School of Computing, Royal University of Rabat, Rabat, Morocco")
     assert r["country"] == "Morocco" and r["city"] == "Rabat"
 
 

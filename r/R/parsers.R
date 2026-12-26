@@ -1,7 +1,7 @@
 # Parsers for the packed cells of the export. Each takes one cell and returns
 # its items; an empty or malformed cell returns nothing, never an error.
 
-# "Hosni, Mohamed (57189341317)": the identifier in brackets after a full name, of
+# "Varela, Ana (0000-0002-1825-0097)": the identifier in brackets after a full name, of
 # any kind the cleaning writes there (Scopus, ORCID, ResearcherID, OpenAlex).
 FULLNAME_PATTERN <- paste0("^(.*?)\\s*\\((\\d{5,}|\\d{4}-\\d{4}-\\d{4}-\\d{3}[\\dX]",
                            "|[A-Z]{1,4}-\\d{4}-\\d{4}|A\\d{5,})\\)\\s*$")

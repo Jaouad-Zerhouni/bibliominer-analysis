@@ -33,7 +33,7 @@ def _doc(i, title, source, year, cited, authors, affs, refs="", keywords="",
     }
 
 
-RABAT = _aff("Mohammed V University", "Rabat", "Morocco")
+RABAT = _aff("Royal University of Rabat", "Rabat", "Morocco")
 MADRID = _aff("Universidad Politecnica", "Madrid", "Spain")
 ABSTRACT = ("Software effort estimation with ensemble methods improves "
             "software effort estimation accuracy.")
