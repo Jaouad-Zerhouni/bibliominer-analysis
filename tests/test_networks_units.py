@@ -107,3 +107,15 @@ def test_all_networks_on_empty_corpus():
     c = Corpus.from_dataframe(pd.DataFrame([{"Title": "x"}]))
     for g in (c.co_institution(), c.co_country(), c.co_citation_authors()):
         assert g["n_nodes"] == 0 and g["n_edges"] == 0
+
+
+def test_reference_keys_with_missing_titles_and_dois():
+    """A reference with no title or no DOI gets no key instead of failing
+    (pandas 3 keeps NA in the masks)."""
+    from bibliominer_analysis.networks.build import ref_keys
+    refs = pd.DataFrame({
+        "ref_doi": ["10.1/ABC", None, "", None],
+        "ref_title": [None, "A long enough reference title", None, "Short"],
+    })
+    keys = ref_keys(refs).tolist()
+    assert keys == ["doi:10.1/abc", "t:a long enough reference title", None, None]

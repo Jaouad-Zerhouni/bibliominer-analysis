@@ -120,12 +120,15 @@ def ref_keys(refs: pd.DataFrame) -> pd.Series:
     """`_ref_key` of every reference at once."""
     if refs.empty:
         return pd.Series(dtype=object, index=refs.index)
-    doi = refs["ref_doi"].astype("string").str.strip().str.lower()
-    title = refs["ref_title"].astype("string")
+    # Missing values read as "" so that no mask holds NA: pandas 3 refuses NA in `&`.
+    doi = refs["ref_doi"].astype("string").fillna("").str.strip().str.lower()
+    title = refs["ref_title"].astype("string").fillna("")
     norm = (title.str.lower().str.replace(r"[^a-z0-9]+", " ", regex=True).str.strip())
-    by_doi = ("doi:" + doi).where(doi.notna() & (doi != ""))
-    by_title = ("t:" + norm).where((title.str.strip().str.len() >= 12)
-                                   & norm.notna() & (norm != ""))
+    has_doi = (doi != "").to_numpy(dtype=bool)
+    has_title = ((title.str.strip().str.len() >= 12).to_numpy(dtype=bool)
+                 & (norm != "").to_numpy(dtype=bool))
+    by_doi = ("doi:" + doi).where(has_doi)
+    by_title = ("t:" + norm).where(has_title)
     key = by_doi.fillna(by_title)
     return key.astype(object).where(key.notna(), None)
 

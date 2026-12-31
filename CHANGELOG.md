@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.3 (2026-12-31)
+
+* With pandas 3, co-citation, bibliographic coupling and reference bursts no
+  longer fail when a cited reference has no title.
+
 ## 0.2.2 (2026-12-24)
 
 * Units (`level="subparent"`): one unit's name under two institutions now names
