@@ -356,7 +356,7 @@ An article describing Bibliominer is forthcoming; its reference will be
 given here once it is published. Until then, please cite the package:
 
 > Hosni, M., Zerhouni, J., Medarhri, I., Menaoui, R., & Carrillo de Gea, J. M.
-> (2026). *bibliominer-analysis* (Version 0.2.3) [Computer software].
+> (2027). *bibliominer-analysis* (Version 0.2.4) [Computer software].
 > https://github.com/Jaouad-Zerhouni/bibliominer-analysis
 
 ## License

@@ -18,8 +18,8 @@ authors:
     given-names: Rachid
   - family-names: Carrillo de Gea
     given-names: Juan Manuel
-version: 0.2.3
-date-released: "2026-12-31"
+version: 0.2.4
+date-released: "2027-01-01"
 license: MIT
 repository-code: "https://github.com/Jaouad-Zerhouni/bibliominer-analysis"
 url: "https://www.bibliominer.org"

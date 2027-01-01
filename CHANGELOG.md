@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.2.4 (2027-01-01)
 
 * Every growth figure runs over the same years: the unfinished last year and
   the isolated first years (cut from the rest by two empty years or more,
