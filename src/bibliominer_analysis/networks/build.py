@@ -378,11 +378,15 @@ def _first_cited_author(value: Any) -> Optional[str]:
         return None
     pieces = re.split(r"[;,]", value.strip())
     first = pieces[0].strip()
-    # "Park, T." is "Park T.": initials after the comma belong to the surname.
-    if len(pieces) > 1 and _INITIALS.fullmatch(pieces[1].strip()) \
+    # "Park, T." is "Park T.": initials after the comma belong to the surname,
+    # with or without their dots ("Wang, C").
+    if len(pieces) > 1 and (_INITIALS.fullmatch(pieces[1].strip())
+                            or _BARE_INITIALS.fullmatch(pieces[1].strip())) \
             and not _INITIALS.search(first.split(" ")[-1] if " " in first else ""):
         first = first + " " + pieces[1].strip()
     first = re.sub(r"\s+", " ", first)
+    # "Krizhevsky A" is "Krizhevsky A.", "Li XY" is "Li X.Y.".
+    first = re.sub(r"(?<=\s)([A-Z]{1,3})$", lambda m: "".join(c + "." for c in m.group(1)), first)
     # "Park T. J." and "Park T.J." join.
     first = re.sub(r"(?<=\.)\s+(?=[A-Z][a-z]?\.)", "", first)
     return first.lower() if len(first) >= 2 else None
@@ -390,6 +394,8 @@ def _first_cited_author(value: Any) -> Optional[str]:
 
 #: Initials as a reference writes them: "T.", "T.J.", "T. J.", "J.-P.".
 _INITIALS = re.compile(r"(?:[A-Z][a-z]?\.[\s-]*)+")
+#: Initials written without their dots: "A", "XY".
+_BARE_INITIALS = re.compile(r"[A-Z]{1,3}")
 
 #: A cited-author key written with initials: "aria m.", "van eck n.j.".
 _INITIAL_KEY = re.compile(r"^(?P<surname>.+?)\s+(?P<initials>(?:[^\W\d_]{1,2}\.[\s-]*)+)$")
@@ -453,6 +459,30 @@ def _initial_forms_to_full_names(counts: Counter) -> Dict[str, str]:
     return out
 
 
+def _surname_only_keys(counts: Counter) -> Dict[str, Optional[str]]:
+    """Surname written alone -> the author it names: "krizhevsky" ->
+    "krizhevsky a." when that author holds `_FULL_NAME_SHARE` of the
+    citations of the authors of that surname; None (left out) when several
+    share it ("wang", "chen"): one node would mix them. A single word that
+    is no author's surname ("openai") stays."""
+    by_surname: Dict[str, List[str]] = defaultdict(list)
+    for key in counts:
+        parts = _name_parts(key)
+        if parts is not None:
+            by_surname[parts[1]].append(key)
+    out: Dict[str, Optional[str]] = {}
+    for key in counts:
+        if " " in key:
+            continue
+        cands = by_surname.get(_plain(key))
+        if not cands:
+            continue
+        best = sorted(cands, key=lambda k: (-counts[k], k))[0]
+        share = counts[best] >= _FULL_NAME_SHARE * sum(counts[k] for k in cands)
+        out[key] = best if share else None
+    return out
+
+
 def co_citation_authors(corpus, top_n: int = 50,
                         min_weight: int = 2, counting: str = "full") -> Dict[str, Any]:
     """Author co-citation: two authors cited by the same documents."""
@@ -470,15 +500,23 @@ def co_citation_authors(corpus, top_n: int = 50,
     to_full = _initial_forms_to_full_names(Counter(r["key"]))
     if to_full:
         r["key"] = r["key"].map(lambda k: to_full.get(k, k))
+    # "Krizhevsky" alone is Krizhevsky A.; "Wang" alone is nobody in particular.
+    lone = _surname_only_keys(Counter(r["key"]))
+    if lone:
+        r["key"] = r["key"].map(lambda k: lone.get(k, k) if k in lone else k)
+        r = r[r["key"].notna()]
     r = r.drop_duplicates(subset=["eid", "key"])
     counts = Counter(r["key"])
     keep = {k for k, _ in top_by_count(counts, top_n)}
 
-    # Label: the most frequent spelling among those met.
+    # Label: the most frequent spelling among those met, a surname written alone
+    # only when there is no other.
     labels: Dict[str, str] = {}
     for key, g in r[r["key"].isin(keep)].groupby("key"):
         raw = g["ref_authors"].dropna().map(
             lambda s: re.split(r"[;,]", s.strip())[0].strip())
+        named = raw[raw.str.contains(" ", regex=False)]
+        raw = named if not named.empty else raw
         labels[key] = raw.mode().iat[0] if not raw.empty else key
 
     groups = r.groupby("eid")["key"].apply(list).to_dict()

@@ -47,13 +47,19 @@ BEAUTY_COLUMNS = ["label", "title", "year", "local_citations", "awakening_year",
                   "peak_year", "peak_citations", "beauty"]
 
 
+#: A sleeping beauty sleeps this many years at least before its awakening.
+BEAUTY_MIN_SLEEP = 3
+
+
 def sleeping_beauties(corpus, n: Optional[int] = 20,
                       min_citations: int = 5) -> pd.DataFrame:
     """The documents recognised late within the corpus, by beauty coefficient
     B (see the module).
 
     Only documents with ``min_citations`` local citations or more: a B on
-    three citations says nothing. A citation dated before the document (an
+    three citations says nothing. Only a positive B and an awakening
+    `BEAUTY_MIN_SLEEP` years after publication or later: a document cited
+    from its first years never slept. A citation dated before the document (an
     article in press) counts in its publication year. Columns: ``label``,
     ``title``, ``year``, ``local_citations``, ``awakening_year``,
     ``peak_year``, ``peak_citations``, ``beauty``. Sorted by B, then local
@@ -92,6 +98,8 @@ def sleeping_beauties(corpus, n: Optional[int] = 20,
             dist = [abs((c[tm] - c[0]) * t - tm * c[t] + tm * c[0]) / norm
                     for t in range(tm + 1)]
             ta = max(range(tm + 1), key=lambda t: (dist[t], -t))
+        if beauty <= 0 or ta < BEAUTY_MIN_SLEEP:
+            continue
         rows.append({"eid": eid, "label": docs.at[eid, "label"], "title": docs.at[eid, "title"],
                      "year": year, "local_citations": int(total),
                      "awakening_year": year + ta, "peak_year": year + tm,

@@ -309,6 +309,29 @@ def _own_long_form(keyword: str, core: str, whole: bool = False) -> Optional[str
     return None
 
 
+_TRAILING_BRACKETS = re.compile(r"^(.+?)\s*\(([^()]+)\)\s*$")
+
+
+def without_own_acronym(keyword: Any) -> Any:
+    """A keyword without the acronym it defines in brackets: "machine
+    unlearning (MU)" -> "machine unlearning", "SVM (support vector machine)"
+    -> "support vector machine", "And Cross project defect prediction (CPDP)"
+    -> "Cross project defect prediction"; the keyword unchanged when the
+    brackets hold anything else ("Effort estimation (COCOMO)")."""
+    if not isinstance(keyword, str):
+        return keyword
+    m = _TRAILING_BRACKETS.match(keyword.strip())
+    if not m:
+        return keyword
+    for side in (m.group(2), m.group(1)):
+        core = _acronym_core(side)
+        if core:
+            found = _own_long_form(keyword.strip(), core, whole=True)
+            if found:
+                return found
+    return keyword
+
+
 # The automatic merges
 
 class _Groups:

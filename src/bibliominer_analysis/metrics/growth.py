@@ -14,9 +14,13 @@ Articles in press ("Publication Stage" = "Article in press") are left out
 of every growth figure: Scopus dates them to the next year.
 ``in_press=True`` counts them.
 
-The CAGR ends on the last complete year: a last year holding less than a
-quarter of the year before (`PARTIAL_SHARE`) is taken as unfinished. The
-rule reads the file, never the calendar.
+Every growth figure runs over the same years (`growth_years`): from the
+first year of continuous production to the last complete one. A last year
+holding less than a quarter of the year before (`PARTIAL_SHARE`) is taken as
+unfinished; leading years cut from the rest by two empty years or more and
+holding less than 5 % of the documents (`ISOLATED_GAP`, `ISOLATED_SHARE`)
+are taken as isolated (one document of 2016, then nothing until 2021). The
+rules read the file, never the calendar.
 """
 
 from __future__ import annotations
@@ -77,25 +81,71 @@ def partial_years(per_year: pd.Series, last_year: Optional[int] = None) -> list:
     return out
 
 
+#: Leading years are isolated when this many empty years or more follow them...
+ISOLATED_GAP = 2
+#: ... and they hold less than this share of the documents.
+ISOLATED_SHARE = 0.05
+
+
+def isolated_years(per_year: pd.Series) -> list:
+    """The isolated first years: from the start, the years before a run of
+    `ISOLATED_GAP` empty years or more, when they hold less than
+    `ISOLATED_SHARE` of the documents, and that run itself."""
+    counts = [int(v) for v in per_year.to_numpy()]
+    years = [int(y) for y in per_year.index]
+    total = sum(counts)
+    start, i, out = 0, 0, []
+    while i < len(counts):
+        if counts[i] == 0:
+            j = i
+            while j < len(counts) and counts[j] == 0:
+                j += 1
+            if j < len(counts) and j - i >= ISOLATED_GAP:
+                if sum(counts[start:i]) < ISOLATED_SHARE * total:
+                    out.extend(years[start:j])
+                    start = j
+                else:
+                    break
+            i = j
+        else:
+            i += 1
+    return out
+
+
+def growth_years(per_year: pd.Series, last_year: Optional[int] = None) -> list:
+    """The years every growth figure leaves out: the isolated first years
+    (`isolated_years`) and the unfinished last ones (`partial_years`)."""
+    return isolated_years(per_year) + partial_years(per_year, last_year)
+
+
 def complete_years(corpus, in_press: bool = False,
                    last_year: Optional[int] = None) -> pd.Series:
-    """Documents per year up to the last complete year (`partial_years` left
-    out), articles in press left out unless ``in_press``."""
+    """Documents per year from the first year of continuous production to the
+    last complete year (`growth_years` left out), articles in press left out
+    unless ``in_press``."""
     per_year = _docs_per_year(corpus, in_press)
-    cut = partial_years(per_year, last_year)
+    cut = growth_years(per_year, last_year)
     return per_year.drop(cut) if cut else per_year
 
 
 def left_out_message(corpus, in_press: bool = False,
                      last_year: Optional[int] = None) -> Optional[str]:
-    """What `complete_years` leaves out, in words: the articles in press and the
-    documents of the partial last years. None when nothing is left out."""
+    """What `complete_years` leaves out, in words: the articles in press, the
+    documents of the isolated first years and of the partial last years. None
+    when nothing is left out."""
     per_year = _docs_per_year(corpus, in_press)
     parts = []
     if not in_press:
         n_press = int(_docs_per_year(corpus, True).sum() - per_year.sum())
         if n_press:
             parts.append(f"{n_press} article(s) in press (in_press keeps them)")
+    lone = isolated_years(per_year)
+    n_lone = int(per_year.loc[lone].sum()) if lone else 0
+    if n_lone:
+        kept = [y for y in lone if per_year.loc[y] > 0]
+        parts.append(f"{n_lone} document(s) of the isolated year(s) "
+                     f"{', '.join(str(y) for y in kept)}, followed by "
+                     f"{len(lone) - len(kept)} empty year(s)")
     cut = partial_years(per_year, last_year)
     n_cut = int(per_year.loc[cut].sum()) if cut else 0
     if n_cut:
@@ -105,8 +155,9 @@ def left_out_message(corpus, in_press: bool = False,
 
 
 def cagr(corpus, in_press: bool = False, last_year: Optional[int] = None) -> Optional[float]:
-    """Compound annual growth, as a percentage, from the first year to the
-    last complete one (`partial_years`, or ``last_year``), articles in press
+    """Compound annual growth, as a percentage, from the first year of
+    continuous production to the last complete one (`growth_years`, or
+    ``last_year``), articles in press
     left out. ``None`` when the corpus covers less than two years or its first
     year is empty.
     """
@@ -120,9 +171,10 @@ def cagr(corpus, in_press: bool = False, last_year: Optional[int] = None) -> Opt
     return round(((last / first) ** (1 / n) - 1) * 100, 2)
 
 
-def agr(corpus, in_press: bool = False) -> pd.DataFrame:
-    """Annual growth, year by year. The first year, and a year after an empty
-    one, have no rate.
+def agr(corpus, in_press: bool = False, last_year: Optional[int] = None) -> pd.DataFrame:
+    """Annual growth, year by year. The first year, a year after an empty
+    one, and the years left out of the growth figures (`growth_years`: the
+    isolated first years, the unfinished last ones) have no rate.
     """
     per_year = _docs_per_year(corpus, in_press)
     empty = pd.DataFrame(columns=["year", "documents", "agr", "cumulative"])
@@ -135,13 +187,16 @@ def agr(corpus, in_press: bool = False) -> pd.DataFrame:
     df["agr"] = np.where(prev > 0,
                          ((df["documents"] - prev) / prev * 100).round(2),
                          np.nan)
+    df.loc[df["year"].isin(growth_years(per_year, last_year)), "agr"] = np.nan
     df["cumulative"] = df["documents"].cumsum()
     return df
 
 
-def rgr_doubling_time(corpus, in_press: bool = False) -> pd.DataFrame:
+def rgr_doubling_time(corpus, in_press: bool = False,
+                      last_year: Optional[int] = None) -> pd.DataFrame:
     """RGR and doubling time, year by year, from the cumulative counts of the
-    previous and current years (the first year has none).
+    previous and current years (the first year has none, nor have the years
+    left out of the growth figures, `growth_years`).
 
     Columns: ``year``, ``documents``, ``cumulative``, ``ln_cumulative``,
     ``rgr``, ``doubling_time``.
@@ -164,6 +219,8 @@ def rgr_doubling_time(corpus, in_press: bool = False) -> pd.DataFrame:
     rgr = df["ln_cumulative"] - prev_ln
     df["rgr"] = rgr
     df["doubling_time"] = np.where(rgr > 0, math.log(2) / rgr, np.nan)
+    left_out = df["year"].isin(growth_years(per_year, last_year))
+    df.loc[left_out, ["rgr", "doubling_time"]] = np.nan
     df["ln_cumulative"] = df["ln_cumulative"].round(4)
     df["rgr"] = df["rgr"].round(4)
     df["doubling_time"] = df["doubling_time"].round(2)
@@ -230,16 +287,17 @@ def trend_forecast(corpus, horizon: int = 5,
       excluded.
 
     R² is computed on the counts in both cases, so the two models compare.
-    `last_year_partial` flags a last year with articles in press dated that
-    year or later (still being indexed); it is not removed. ``last_year``: the
-    last complete year, chosen by the user, where the fit stops.
+    The fit runs over the years of the other growth figures (`complete_years`:
+    isolated first years and unfinished last years left out; ``last_year``,
+    chosen by the user, sets the last complete year). `last_year_partial`
+    flags a last year with articles in press dated that year or later (still
+    being indexed); it is not removed. A fitted or projected count is floored
+    at zero.
 
     Returns ``{"table": DataFrame, "fit": {...}}``, the table holding the
     observed and projected years (``kind``: "observed" or "forecast").
     """
-    per_year = _docs_per_year(corpus, in_press)
-    if last_year is not None:
-        per_year = per_year[per_year.index <= int(last_year)]
+    per_year = complete_years(corpus, in_press, last_year)
     empty = pd.DataFrame(columns=["year", "documents", "fitted", "kind"])
     if len(per_year) < 3:
         # A trend needs three observations: two points always give R² = 1.
@@ -273,7 +331,7 @@ def trend_forecast(corpus, horizon: int = 5,
     dof = max(len(counts) - 2, 1)
     rmse = float(np.sqrt(ss_res / dof))
 
-    rows = [{"year": int(y), "documents": int(n), "fitted": round(float(f), 2),
+    rows = [{"year": int(y), "documents": int(n), "fitted": round(max(float(f), 0.0), 2),
              "kind": "observed"}
             for y, n, f in zip(years, counts, fitted)]
 
@@ -298,10 +356,10 @@ def trend_forecast(corpus, horizon: int = 5,
             "rmse": round(rmse, 2),
             "years_used": int(len(counts)),
             "last_year": last,
-            "last_year_partial": bool((pressed_years >= last).any()
-                                      or last in partial_years(per_year)),
+            "last_year_partial": bool((pressed_years >= last).any()),
             "in_press_documents": int(len(pressed_years)),
         },
+        "message": left_out_message(corpus, in_press, last_year),
     }
 
 
@@ -312,17 +370,19 @@ def growth_summary(corpus, in_press: bool = False,
     ``agr_median``: the median yearly rate; the mean (``agr_mean``) is pulled up
     by the small early years (1 to 6 documents is +500 %).
     ``in_press_excluded``: the articles in press left out. ``partial_years``:
-    the unfinished last years left out; ``partial_rule``: "detected" (by
+    the unfinished last years left out; ``isolated_years``: the isolated first
+    years left out; ``partial_rule``: "detected" (by
     `PARTIAL_SHARE`) or "chosen" (``last_year``); ``partial_years_documents``:
     their documents; ``year_before``: the documents of the year before them."""
-    a = agr(corpus, in_press)
-    r = rgr_doubling_time(corpus, in_press)
-    # Means over the complete years only, as the CAGR.
+    a = agr(corpus, in_press, last_year)
+    r = rgr_doubling_time(corpus, in_press, last_year)
+    # Means over the years of the CAGR only.
     per_year = _docs_per_year(corpus, in_press)
     left_out = partial_years(per_year, last_year)
-    if left_out:
-        a = a[~a["year"].isin(left_out)]
-        r = r[~r["year"].isin(left_out)]
+    lone = isolated_years(per_year)
+    if left_out or lone:
+        a = a[~a["year"].isin(left_out + lone)]
+        r = r[~r["year"].isin(left_out + lone)]
     rates = a["agr"].dropna() if not a.empty else pd.Series(dtype=float)
     mean_agr = float(rates.mean()) if not rates.empty else float("nan")
     median_agr = float(rates.median()) if not rates.empty else float("nan")
@@ -337,6 +397,7 @@ def growth_summary(corpus, in_press: bool = False,
         "in_press_excluded": 0 if in_press else int(in_press_count(corpus)),
         # The unfinished last years, left out of every figure above.
         "partial_years": left_out,
+        "isolated_years": lone,
         "partial_rule": ("chosen" if last_year is not None else "detected") if left_out else None,
         "partial_years_documents": {str(y): int(per_year.get(y, 0)) for y in left_out},
         "year_before": (int(per_year.get(left_out[0] - 1, 0)) if left_out else None),

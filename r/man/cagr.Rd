@@ -11,9 +11,9 @@
 \usage{
 cagr(corpus, in_press = FALSE, last_year = NULL)
 
-agr(corpus, in_press = FALSE)
+agr(corpus, in_press = FALSE, last_year = NULL)
 
-rgr_doubling_time(corpus, in_press = FALSE)
+rgr_doubling_time(corpus, in_press = FALSE, last_year = NULL)
 
 cochran_sample_size(corpus, confidence = 0.95, margin = 0.05, proportion = 0.5)
 
@@ -44,8 +44,8 @@ growth_summary(corpus, in_press = FALSE, last_year = NULL)
 A number, a data frame or a named list.
 }
 \description{
-\code{cagr()}: compound annual growth (\%) from the first year to the last
-complete one. \code{agr()}: simple annual growth, year by year.
+\code{cagr()}: compound annual growth (\%) from the first year of continuous
+production to the last complete one. \code{agr()}: simple annual growth, year by year.
 \code{rgr_doubling_time()}: relative growth rate and doubling time per year.
 \code{growth_summary()}: the tiles of the interface, \code{agr_median} being the
 figure to quote. \code{trend_forecast()}: least-squares trend (linear or
@@ -53,9 +53,12 @@ exponential) and projection. \code{cochran_sample_size()}: how many documents to
 read for conclusions that hold for the whole corpus.
 }
 \details{
-Articles in press are left out unless \code{in_press = TRUE}; the last
-unfinished years (less than a quarter of the year before) are left out of
-the CAGR and the means, or every year after \code{last_year}.
+Articles in press are left out unless \code{in_press = TRUE}. Every growth
+figure runs over the same years: the last unfinished years (less than a
+quarter of the year before, or every year after \code{last_year}) and the
+isolated first years (before two empty years or more, under 5 \% of the
+documents) have no rate and are left out of the CAGR, the means and the
+trend.
 }
 \examples{
 corpus <- example_corpus()

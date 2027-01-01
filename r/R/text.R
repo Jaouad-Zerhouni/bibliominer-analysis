@@ -69,10 +69,18 @@ strip_copyright <- function(text) {
   ifelse(is.na(loc), t, stringi::stri_sub(t, 1L, loc - 1L))
 }
 
+# A web address in a title or abstract ("https://github.com/x/y", "www.x.org",
+# "github.com/x"): its pieces ("github", "com") are no terms.
+URL_PATTERN <- "(?:https?://|www\\.)\\S+|\\b[\\w\\-]+(?:\\.[\\w\\-]+)*\\.(?:com|org|net|io|edu|ai)\\b(?:/\\S*)?"
+
+strip_urls <- function(text) {
+  stringi::stri_replace_all_regex(text, URL_PATTERN, " ", case_insensitive = TRUE)
+}
+
 text_of <- function(corpus, field) {
   d <- corpus$documents
-  title <- ifelse(is.na(d$title), "", d$title)
-  abstract <- strip_copyright(d$abstract)
+  title <- strip_urls(ifelse(is.na(d$title), "", d$title))
+  abstract <- strip_urls(strip_copyright(d$abstract))
   raw <- if (field == "title") title else if (field == "abstract") abstract else
     paste0(title, ". ", abstract)
   stats::setNames(raw, d$eid)

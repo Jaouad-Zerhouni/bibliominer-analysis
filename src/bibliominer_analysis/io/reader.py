@@ -364,7 +364,9 @@ def unify_spellings(tables: Dict[str, pd.DataFrame]) -> Dict[str, pd.DataFrame]:
     ("Martínez-Olmo J.L.", "Martinez-Olmo J.L."), and authors write "Machine
     learning" or "Machine Learning". Each Scopus identifier takes its most used
     name and each keyword (same type, same text up to case) its most used
-    spelling. An author without an identifier keeps their name as written.
+    spelling; a keyword loses the acronym it defines in brackets ("machine
+    unlearning (MU)" is "machine unlearning"). An author without an
+    identifier keeps their name as written.
     """
     out = dict(tables)
 
@@ -401,7 +403,8 @@ def unify_spellings(tables: Dict[str, pd.DataFrame]) -> Dict[str, pd.DataFrame]:
         known = k["keyword"].notna()
         if known.any():
             k = k.copy()
-            text = k.loc[known, "keyword"].map(str).str.strip()
+            from .thesaurus import without_own_acronym
+            text = k.loc[known, "keyword"].map(str).str.strip().map(without_own_acronym)
             kind = (k.loc[known, "kind"].map(str) if "kind" in k.columns
                     else pd.Series("", index=text.index))
             norm = kind + "|" + text.str.lower()

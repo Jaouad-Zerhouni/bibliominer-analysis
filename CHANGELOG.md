@@ -2,6 +2,27 @@
 
 ## Unreleased
 
+* Every growth figure runs over the same years: the unfinished last year and
+  the isolated first years (cut from the rest by two empty years or more,
+  under 5 % of the documents) are left out of the CAGR, the means, the trend
+  test, the growth models and now the forecast; `agr()` and
+  `rgr_doubling_time()` give them no rate and take `last_year`;
+  `growth_summary()` lists `isolated_years`. A fitted or projected count is
+  never below zero.
+* `normalized_citations()`: no value for the documents of an unfinished last
+  year, whose few citations ranked them first.
+* `sleeping_beauties()`: only a positive B and an awakening three years after
+  publication or later.
+* Web addresses are removed from titles and abstracts before text mining
+  ("github", "com" are no terms).
+* A keyword defining its acronym in brackets is read without it ("machine
+  unlearning (MU)" is "machine unlearning") in every analysis.
+* Co-citation of authors: initials without dots are initials ("Krizhevsky A",
+  "Wang, C"); a surname written alone joins the author of that surname the
+  corpus mostly cites, and is left out when several share it ("Wang").
+* The average document age counts from the last complete year, as growth;
+  `most_cited_references()` gives the reference year as an integer.
+
 * References in the newer Scopus format ("Surname, I., Surname, I., Title,
   Journal, ...") have their cited authors read apart from the title; an
   unstructured reference is kept whole in `ref_raw`, with no author invented.

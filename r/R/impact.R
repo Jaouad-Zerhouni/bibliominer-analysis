@@ -170,7 +170,8 @@ value_counts <- function(x) {
 #' documents with, its country, and all their institutions with their documents
 #' (`affiliations`). `institutions_impact()`: the same per
 #' organisation. `normalized_citations()`: citations over the mean of the
-#' publication year (1 = the mean of its year).
+#' publication year (1 = the mean of its year; no value for an unfinished last
+#' year).
 #'
 #' The indices are computed on the documents of the corpus: an h-index of 6
 #' means "6 documents of this corpus, each cited at least 6 times".
@@ -314,6 +315,10 @@ normalized_citations <- function(corpus) {
   d[, year_mean_citations := np_round(mean_, 2)]
   d[, normalized_citations := ifelse(!is.na(mean_) & mean_ > 0,
                                      np_round(citations / mean_, 3), 0)]
+  # No value for an unfinished last year: its documents have had no time to be
+  # cited.
+  unfinished <- partial_years(docs_per_year(corpus))
+  d[!is.na(year) & year %in% unfinished, normalized_citations := NA_real_]
   as_result(d[, c("eid", "citations", "year_mean_citations", "normalized_citations")])
 }
 

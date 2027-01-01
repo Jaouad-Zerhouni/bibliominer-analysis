@@ -34,8 +34,8 @@ saturating laws, \code{ceiling} is K, \code{inflection_year} the year of fastest
 growth and \code{inflection_observed} whether it falls inside the years fitted
 (when it does not, the ceiling is an extrapolation).
 
-Both work on the complete years (articles in press and unfinished last
-years left out, as for \code{\link[=cagr]{cagr()}}).
+Both work on the complete years (articles in press, isolated first years
+and unfinished last years left out, as for \code{\link[=cagr]{cagr()}}).
 }
 \examples{
 corpus <- example_corpus()

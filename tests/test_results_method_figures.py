@@ -193,14 +193,16 @@ SVM_ROWS = [
 
 def test_variants_read_from_the_corpus():
     v = _corpus(SVM_ROWS).keyword_variants().set_index("keyword")
-    for form in ("Support vector machines", "SVM", "support-vector machine",
-                 "Support vector machine (SVM)"):
+    for form in ("Support vector machines", "SVM", "support-vector machine"):
         assert v.loc[form, "replace_by"] == "Support vector machine", form
+    # A keyword defining its acronym is read without it, before any variant.
+    assert "Support vector machine (SVM)" not in v.index
     assert v.loc["SVM", "rule"] == "acronym" and "defined" in v.loc["SVM", "evidence"]
     assert v.loc["Datasets", "replace_by"] == "Dataset"
     # A keyword defining its acronym keeps its meaning; one that does not, stays.
-    assert v.loc["Absolute error (AE)", "replace_by"] == "Absolute error"
-    assert "Effort estimation (COCOMO)" not in v.index
+    kws = set(_corpus(SVM_ROWS).keywords["keyword"])
+    assert "Absolute error" in kws and "Absolute error (AE)" not in kws
+    assert "Effort estimation (COCOMO)" in kws and "Effort estimation (COCOMO)" not in v.index
     # Two letters: merged only on strong evidence (ten definitions); five are not enough.
     assert "AE" not in v.index
 
@@ -210,8 +212,10 @@ def test_a_connective_left_by_a_keyword_list_does_not_name_the_merge():
             _doc(3, kws="Cross-project defect prediction"),
             _doc(2, kws="Cross project defect prediction; "
                  "And Cross project defect prediction (CPDP)")]
-    v = _corpus(rows).keyword_variants().set_index("keyword")
-    assert v.loc["And Cross project defect prediction (CPDP)", "replace_by"] \
+    c = _corpus(rows)
+    assert "Cross project defect prediction" in set(c.keywords["keyword"])
+    v = c.keyword_variants().set_index("keyword")
+    assert v.loc["Cross project defect prediction", "replace_by"] \
         == "Cross-project defect prediction"
 
 

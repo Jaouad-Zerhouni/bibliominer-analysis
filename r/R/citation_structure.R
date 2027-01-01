@@ -3,6 +3,9 @@
 # (a Scopus export gives each document's total citations, not when they came
 # in nor who cited it).
 
+# A sleeping beauty sleeps this many years at least before its awakening.
+BEAUTY_MIN_SLEEP <- 3L
+
 #' Sleeping beauties, disruption and main path
 #'
 #' Three readings of the citations between the documents of the corpus
@@ -13,8 +16,10 @@
 #' the year of the peak, `B = sum over t = 0..t_m of ((c_tm - c_0) / t_m * t +
 #' c_0 - c_t) / max(1, c_t)`: a long sleep then a sudden peak gives a high B.
 #' The awakening year is the one farthest below the line from `c_0` to the
-#' peak. Only documents with `min_citations` local citations or more; a
-#' citation dated before the document counts in its publication year.
+#' peak. Only documents with `min_citations` local citations or more, a
+#' positive B and an awakening three years after publication or later (a
+#' document cited from its first years never slept); a citation dated before
+#' the document counts in its publication year.
 #'
 #' `disruption()`: the CD index (Funk & Owen-Smith, 2017; Wu, Wang & Evans,
 #' 2019). Among the documents of the same year or later citing a document f or
@@ -81,6 +86,7 @@ sleeping_beauties <- function(corpus, n = 20, min_citations = 5) {
       dist <- abs((c[tm + 1] - c[1]) * s - tm * cs + tm * c[1]) / norm
       ta <- which.max(dist) - 1
     }
+    if (beauty <= 0 || ta < BEAUTY_MIN_SLEEP) next
     rows[[length(rows) + 1]] <- data.frame(
       eid = eid, label = d$label[i], title = d$title[i], year = as.integer(year),
       local_citations = length(years), awakening_year = as.integer(year + ta),

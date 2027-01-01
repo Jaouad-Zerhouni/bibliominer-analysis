@@ -243,6 +243,30 @@ long_form <- function(before, core, single_word = FALSE) {
   found
 }
 
+# Keywords without the acronym they define in brackets: "machine unlearning
+# (MU)" -> "machine unlearning", "SVM (support vector machine)" -> "support
+# vector machine"; unchanged when the brackets hold anything else ("Effort
+# estimation (COCOMO)").
+without_own_acronym <- function(keywords) {
+  out <- keywords
+  todo <- which(!is.na(keywords) & grepl("(", keywords, fixed = TRUE))
+  for (i in todo) {
+    kw <- py_strip(keywords[i])
+    m <- stringi::stri_match_first_regex(kw, COMPOSITE_PATTERN)
+    if (is.na(m[1, 1])) next
+    for (side in c(m[1, 3], m[1, 2])) {
+      core <- acronym_core(side)
+      if (is.na(core)) next
+      found <- own_long_form(kw, core, whole = TRUE)
+      if (!is.na(found) && nzchar(found)) {
+        out[i] <- found
+        break
+      }
+    }
+  }
+  out
+}
+
 # The long form a keyword gives its acronym: "Electrochromic (EC)" ->
 # "Electrochromic"; NA when the brackets do not define `core`. `whole`: the
 # keyword without its acronym, words before the long form included.

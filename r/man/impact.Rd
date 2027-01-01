@@ -43,7 +43,8 @@ it exists, otherwise their name), the institution they sign the most
 documents with, its country, and all their institutions with their documents
 (\code{affiliations}). \code{institutions_impact()}: the same per
 organisation. \code{normalized_citations()}: citations over the mean of the
-publication year (1 = the mean of its year).
+publication year (1 = the mean of its year; no value for an unfinished last
+year).
 }
 \details{
 The indices are computed on the documents of the corpus: an h-index of 6

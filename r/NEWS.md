@@ -1,5 +1,21 @@
 # bibliominerAnalysis (development version)
 
+* Every growth figure runs over the same years: the unfinished last year and
+  the isolated first years (before two empty years or more, under 5 % of the
+  documents) are left out of `cagr()`, the means, `trend_test()`,
+  `growth_models()` and now `trend_forecast()`; `agr()` and
+  `rgr_doubling_time()` give them no rate and take `last_year`. A fitted or
+  projected count is never below zero.
+* `normalized_citations()`: no value for an unfinished last year.
+  `sleeping_beauties()`: only a positive B and an awakening three years after
+  publication or later.
+* Web addresses are removed from titles and abstracts before text mining; a
+  keyword defining its acronym in brackets is read without it.
+* Co-citation of authors: initials without dots are initials; a surname
+  written alone joins the author of that surname the corpus mostly cites, or
+  is left out when several share it.
+* The average document age counts from the last complete year.
+
 * Fractional counting in the co-occurrence networks, as in the Python package:
   `counting = "fractional"` in `network()`, `co_word()`, `co_citation()`,
   `co_authorship()`, `co_institution()`, `co_country()`, `co_city()` and

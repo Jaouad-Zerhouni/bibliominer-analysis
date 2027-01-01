@@ -1,1 +1,1 @@
-{"__df__": ["keyword", "replace_by", "rule", "documents", "evidence"], "data": {"keyword": ["SVMs"], "replace_by": ["SVM"], "rule": ["plural"], "documents": [1], "evidence": ["SVMs / SVM"]}}
+{"__df__": ["keyword", "replace_by", "rule", "documents", "evidence"], "data": {"keyword": ["SVMs", "support-vector machines"], "replace_by": ["SVM", "Support vector machine"], "rule": ["plural", "plural"], "documents": [1, 1], "evidence": ["SVMs / SVM", "support-vector machines / Support vector machine"]}}

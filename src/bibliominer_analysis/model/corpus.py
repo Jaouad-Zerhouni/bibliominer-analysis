@@ -851,13 +851,16 @@ class Corpus:
         complete year (detected, or ``last_year``)."""
         return gr.cagr(self, in_press, last_year)
 
-    def agr(self, in_press: bool = False) -> pd.DataFrame:
-        """Simple annual growth, year by year (%)."""
-        return gr.agr(self, in_press)
+    def agr(self, in_press: bool = False, last_year: Optional[int] = None) -> pd.DataFrame:
+        """Simple annual growth, year by year (%); no rate for the isolated
+        first years and the unfinished last ones."""
+        return gr.agr(self, in_press, last_year)
 
-    def rgr_doubling_time(self, in_press: bool = False) -> pd.DataFrame:
-        """Relative growth rate and doubling time, per year."""
-        return gr.rgr_doubling_time(self, in_press)
+    def rgr_doubling_time(self, in_press: bool = False,
+                          last_year: Optional[int] = None) -> pd.DataFrame:
+        """Relative growth rate and doubling time, per year; none for the
+        isolated first years and the unfinished last ones."""
+        return gr.rgr_doubling_time(self, in_press, last_year)
 
     def growth_summary(self, in_press: bool = False,
                        last_year: Optional[int] = None) -> Dict[str, Any]:

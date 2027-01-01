@@ -33,8 +33,10 @@ Three readings of the citations between the documents of the corpus
 \code{c_t} the local citations received \code{t} years after publication and \code{t_m}
 the year of the peak, \verb{B = sum over t = 0..t_m of ((c_tm - c_0) / t_m * t + c_0 - c_t) / max(1, c_t)}: a long sleep then a sudden peak gives a high B.
 The awakening year is the one farthest below the line from \code{c_0} to the
-peak. Only documents with \code{min_citations} local citations or more; a
-citation dated before the document counts in its publication year.
+peak. Only documents with \code{min_citations} local citations or more, a
+positive B and an awakening three years after publication or later (a
+document cited from its first years never slept); a citation dated before
+the document counts in its publication year.
 
 \code{disruption()}: the CD index (Funk & Owen-Smith, 2017; Wu, Wang & Evans,
 2019). Among the documents of the same year or later citing a document f or

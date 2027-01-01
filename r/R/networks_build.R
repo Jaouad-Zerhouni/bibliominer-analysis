@@ -334,20 +334,29 @@ bibliographic_coupling <- function(corpus, top_n = 50, min_weight = 2, select = 
 # co-citation analysis.
 # Initials as a reference writes them: "T.", "T.J.", "T. J.", "J.-P.".
 CITED_INITIALS <- "(?:[A-Z][a-z]?\\.[\\s-]*)+"
+# Initials written without their dots: "A", "XY".
+BARE_INITIALS <- "[A-Z]{1,3}"
 
 first_cited_author <- function(value) {
   v <- py_strip(value)
   first <- py_strip(stringi::stri_replace_first_regex(v, "[;,].*$", ""))
-  # "Park, T." is "Park T.": initials after the comma belong to the surname.
+  # "Park, T." is "Park T.": initials after the comma belong to the surname,
+  # with or without their dots ("Wang, C").
   second <- py_strip(stringi::stri_match_first_regex(v, "^[^;,]*[;,]([^;,]*)")[, 2])
   last_word <- ifelse(grepl(" ", first, fixed = TRUE),
                       stringi::stri_extract_last_regex(first, "[^ ]*$"), "")
   join <- !is.na(second) & !is.na(first) &
-    stringi::stri_detect_regex(second, paste0("^", CITED_INITIALS, "$")) &
+    (stringi::stri_detect_regex(second, paste0("^(?:", CITED_INITIALS, ")$")) |
+       stringi::stri_detect_regex(second, paste0("^", BARE_INITIALS, "$"))) &
     !stringi::stri_detect_regex(last_word, CITED_INITIALS)
   join[is.na(join)] <- FALSE
   first[join] <- paste(first[join], second[join])
   first <- stringi::stri_replace_all_regex(first, "\\s+", " ")
+  # "Krizhevsky A" is "Krizhevsky A.", "Li XY" is "Li X.Y.".
+  bare <- stringi::stri_match_first_regex(first, "(?<=\\s)([A-Z]{1,3})$")[, 2]
+  hit <- !is.na(bare)
+  first[hit] <- paste0(substr(first[hit], 1L, nchar(first[hit]) - nchar(bare[hit])),
+                       gsub("(.)", "\\1.", bare[hit]))
   # "Park T. J." and "Park T.J." join.
   first <- stringi::stri_replace_all_regex(first, "(?<=\\.)\\s+(?=[A-Z][a-z]?\\.)", "")
   ifelse(!is.na(v) & nzchar(v) & nchar(first) >= 2, py_lower(first), NA_character_)
@@ -418,6 +427,45 @@ initial_forms_to_full_names <- function(counts) {
   stats::setNames(to[hit], from[hit])
 }
 
+# Surname of a cited-author key written with two words or more, NA otherwise:
+# "aria m." and "massimo aria" -> "aria".
+cited_surname <- function(keys) {
+  m <- stringi::stri_match_first_regex(keys, "^(.+?)\\s+((?:\\p{L}{1,2}\\.[\\s-]*)+)$")
+  out <- plain_text(m[, 2])
+  for (i in which(is.na(m[, 1]))) {
+    w <- strsplit(keys[i], " ", fixed = TRUE)[[1]]
+    w <- w[nzchar(w)]
+    if (length(w) < 2L) next
+    j <- length(w)
+    while (j > 2L && w[j - 1L] %in% SURNAME_PARTICLES) j <- j - 1L
+    ch <- substr(w[seq_len(j - 1L)], 1L, 1L)
+    if (!any(stringi::stri_detect_regex(ch, "^\\p{L}$"))) next
+    out[i] <- plain_text(paste(w[j:length(w)], collapse = " "))
+  }
+  out
+}
+
+# Surname written alone -> the author it names ("krizhevsky" -> "krizhevsky
+# a.") when that author holds FULL_NAME_SHARE of the citations of the authors
+# of that surname; NA (left out) when several share it ("wang"). A single word
+# that is no author's surname ("openai") is not in the result.
+surname_only_keys <- function(counts) {
+  keys <- names(counts)
+  cnt <- as.numeric(counts)
+  sur <- cited_surname(keys)
+  lone <- which(!grepl(" ", keys, fixed = TRUE))
+  from <- character()
+  to <- character()
+  for (i in lone) {
+    cands <- which(!is.na(sur) & sur == plain_text(keys[i]))
+    if (!length(cands)) next
+    best <- cands[py_order(-cnt[cands], keys[cands])[1]]
+    from <- c(from, keys[i])
+    to <- c(to, if (cnt[best] >= FULL_NAME_SHARE * sum(cnt[cands])) keys[best] else NA_character_)
+  }
+  stats::setNames(to, from)
+}
+
 #' @rdname co_citation
 #' @export
 co_citation_authors <- function(corpus, top_n = 50, min_weight = 2, counting = "full") {
@@ -434,6 +482,13 @@ co_citation_authors <- function(corpus, top_n = 50, min_weight = 2, counting = "
     hit <- r$key %in% names(to_full)
     r$key[hit] <- unname(to_full[r$key[hit]])
   }
+  # "Krizhevsky" alone is Krizhevsky A.; "Wang" alone is nobody in particular.
+  lone <- surname_only_keys(table(r$key))
+  if (length(lone)) {
+    hit <- r$key %in% names(lone)
+    r$key[hit] <- unname(lone[r$key[hit]])
+    r <- r[!is.na(key)]
+  }
   r <- r[!duplicated(r[, c("eid", "key")])]
   counts <- count_of(r$key)
   keep <- top_keys(counts, top_n)
@@ -441,6 +496,9 @@ co_citation_authors <- function(corpus, top_n = 50, min_weight = 2, counting = "
   lab <- rk[, {
     raw <- ref_authors[!is.na(ref_authors)]
     raw <- py_strip(stringi::stri_replace_first_regex(py_strip(raw), "[;,].*$", ""))
+    # A surname written alone only when there is no other spelling.
+    named <- raw[grepl(" ", raw, fixed = TRUE)]
+    if (length(named)) raw <- named
     list(label = if (length(raw)) mode_first(raw) else key[1])
   }, by = "key"]
   to_graph(counts[keep], pair_counts(rk$eid, rk$key, keep, items_per_document(r$eid, r$key, counting)),

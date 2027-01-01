@@ -28,7 +28,11 @@ main_information <- function(corpus) {
   y_min <- if (length(years)) min(years) else NULL
   y_max <- if (length(years)) max(years) else NULL
   growth <- if (!is.null(y_min) && y_max > y_min) cagr(corpus) else NULL
-  age <- if (length(years)) py_round(mean(y_max - years), 2) else NULL
+  # Counted from the last complete year, that of the growth figures; a later
+  # document (unfinished year, article in press) counts as 0.
+  complete <- complete_years(corpus)
+  ref <- if (length(complete)) max(as.integer(names(complete))) else y_max
+  age <- if (length(years)) py_round(mean(pmax(ref - years, 0)), 2) else NULL
 
   per_doc <- authors_per_document(corpus)
   single <- sum(per_doc == 1)

@@ -7,9 +7,11 @@
 #   Cochran n0 = Z^2 p q / e^2, then n = n0 / (1 + (n0 - 1) / N)
 #
 # Articles in press are left out of every growth figure: Scopus dates them to
-# the next year. The CAGR ends on the last complete year: a last year holding
-# less than a quarter of the year before is not finished. The rule reads the
-# file, never the calendar.
+# the next year. Every growth figure runs over the same years (growth_years):
+# from the first year of continuous production to the last complete one. A last
+# year holding less than a quarter of the year before is not finished; leading
+# years cut from the rest by two empty years or more and holding less than 5 %
+# of the documents are isolated. The rules read the file, never the calendar.
 
 PARTIAL_SHARE <- 0.25
 
@@ -44,14 +46,54 @@ partial_years <- function(per_year, last_year = NULL) {
   out
 }
 
+ISOLATED_GAP <- 2L
+ISOLATED_SHARE <- 0.05
+
+# The isolated first years: from the start, the years before a run of
+# ISOLATED_GAP empty years or more, when they hold less than ISOLATED_SHARE of
+# the documents, and that run itself.
+isolated_years <- function(per_year) {
+  counts <- as.integer(per_year)
+  years <- as.integer(names(per_year))
+  total <- sum(counts)
+  n <- length(counts)
+  start <- 1L
+  i <- 1L
+  out <- integer()
+  while (i <= n) {
+    if (counts[i] == 0L) {
+      j <- i
+      while (j <= n && counts[j] == 0L) j <- j + 1L
+      if (j <= n && j - i >= ISOLATED_GAP) {
+        if (sum(counts[start:(i - 1L)]) < ISOLATED_SHARE * total) {
+          out <- c(out, years[start:(j - 1L)])
+          start <- j
+        } else {
+          break
+        }
+      }
+      i <- j
+    } else {
+      i <- i + 1L
+    }
+  }
+  out
+}
+
+# The years every growth figure leaves out: isolated first, partial last.
+growth_years <- function(per_year, last_year = NULL) {
+  c(isolated_years(per_year), partial_years(per_year, last_year))
+}
+
 complete_years <- function(corpus, in_press = FALSE, last_year = NULL) {
   per_year <- docs_per_year(corpus, in_press)
-  cut <- partial_years(per_year, last_year)
+  cut <- growth_years(per_year, last_year)
   if (length(cut)) per_year[!as.integer(names(per_year)) %in% cut] else per_year
 }
 
-# What complete_years() leaves out, in words: the articles in press and the
-# documents of the partial last years. NULL when nothing is left out.
+# What complete_years() leaves out, in words: the articles in press, the
+# documents of the isolated first years and of the partial last years. NULL
+# when nothing is left out.
 left_out_message <- function(corpus, in_press = FALSE, last_year = NULL) {
   per_year <- docs_per_year(corpus, in_press)
   parts <- character()
@@ -59,6 +101,14 @@ left_out_message <- function(corpus, in_press = FALSE, last_year = NULL) {
     n_press <- sum(docs_per_year(corpus, TRUE)) - sum(per_year)
     if (n_press) parts <- c(parts, sprintf("%d article(s) in press (in_press keeps them)",
                                            as.integer(n_press)))
+  }
+  lone <- isolated_years(per_year)
+  n_lone <- if (length(lone)) sum(per_year[as.character(lone)]) else 0
+  if (n_lone) {
+    kept <- lone[per_year[as.character(lone)] > 0]
+    parts <- c(parts, sprintf("%d document(s) of the isolated year(s) %s, followed by %d empty year(s)",
+                              as.integer(n_lone), paste(kept, collapse = ", "),
+                              length(lone) - length(kept)))
   }
   cut <- partial_years(per_year, last_year)
   n_cut <- if (length(cut)) sum(per_year[as.character(cut)]) else 0
@@ -71,17 +121,20 @@ left_out_message <- function(corpus, in_press = FALSE, last_year = NULL) {
 
 #' Growth of a corpus
 #'
-#' `cagr()`: compound annual growth (%) from the first year to the last
-#' complete one. `agr()`: simple annual growth, year by year.
+#' `cagr()`: compound annual growth (%) from the first year of continuous
+#' production to the last complete one. `agr()`: simple annual growth, year by year.
 #' `rgr_doubling_time()`: relative growth rate and doubling time per year.
 #' `growth_summary()`: the tiles of the interface, `agr_median` being the
 #' figure to quote. `trend_forecast()`: least-squares trend (linear or
 #' exponential) and projection. `cochran_sample_size()`: how many documents to
 #' read for conclusions that hold for the whole corpus.
 #'
-#' Articles in press are left out unless `in_press = TRUE`; the last
-#' unfinished years (less than a quarter of the year before) are left out of
-#' the CAGR and the means, or every year after `last_year`.
+#' Articles in press are left out unless `in_press = TRUE`. Every growth
+#' figure runs over the same years: the last unfinished years (less than a
+#' quarter of the year before, or every year after `last_year`) and the
+#' isolated first years (before two empty years or more, under 5 % of the
+#' documents) have no rate and are left out of the CAGR, the means and the
+#' trend.
 #'
 #' @param corpus A `bibliominer_corpus`.
 #' @param in_press Count the articles in press.
@@ -109,7 +162,7 @@ cagr <- function(corpus, in_press = FALSE, last_year = NULL) {
 
 #' @rdname cagr
 #' @export
-agr <- function(corpus, in_press = FALSE) {
+agr <- function(corpus, in_press = FALSE, last_year = NULL) {
   check_corpus(corpus)
   per_year <- docs_per_year(corpus, in_press)
   if (!length(per_year)) {
@@ -118,14 +171,15 @@ agr <- function(corpus, in_press = FALSE) {
   }
   docs <- as.integer(per_year)
   prev <- c(NA, docs[-length(docs)])
-  data.frame(year = as.integer(names(per_year)), documents = docs,
-             agr = ifelse(!is.na(prev) & prev > 0, np_round((docs - prev) / prev * 100, 2), NA_real_),
-             cumulative = cumsum(docs))
+  rate <- ifelse(!is.na(prev) & prev > 0, np_round((docs - prev) / prev * 100, 2), NA_real_)
+  years <- as.integer(names(per_year))
+  rate[years %in% growth_years(per_year, last_year)] <- NA_real_
+  data.frame(year = years, documents = docs, agr = rate, cumulative = cumsum(docs))
 }
 
 #' @rdname cagr
 #' @export
-rgr_doubling_time <- function(corpus, in_press = FALSE) {
+rgr_doubling_time <- function(corpus, in_press = FALSE, last_year = NULL) {
   check_corpus(corpus)
   per_year <- docs_per_year(corpus, in_press)
   if (!length(per_year)) {
@@ -137,6 +191,9 @@ rgr_doubling_time <- function(corpus, in_press = FALSE) {
   ln <- ifelse(cum > 0, log(pmax(cum, 1)), NA_real_)
   rgr <- ln - c(NA, ln[-length(ln)])
   dt <- ifelse(!is.na(rgr) & rgr > 0, log(2) / rgr, NA_real_)
+  out <- as.integer(names(per_year)) %in% growth_years(per_year, last_year)
+  rgr[out] <- NA_real_
+  dt[out] <- NA_real_
   data.frame(year = as.integer(names(per_year)), documents = docs, cumulative = cum,
              ln_cumulative = np_round(ln, 4), rgr = np_round(rgr, 4),
              doubling_time = np_round(dt, 2))
@@ -185,8 +242,7 @@ fit_line <- function(x, y) {
 trend_forecast <- function(corpus, horizon = 5, model = "linear", in_press = FALSE,
                            last_year = NULL) {
   check_corpus(corpus)
-  per_year <- docs_per_year(corpus, in_press)
-  if (!is.null(last_year)) per_year <- per_year[as.integer(names(per_year)) <= as.integer(last_year)]
+  per_year <- complete_years(corpus, in_press, last_year)
   empty <- data.frame(year = integer(), documents = integer(), fitted = numeric(),
                       kind = character())
   if (length(per_year) < 3) {
@@ -228,7 +284,7 @@ trend_forecast <- function(corpus, horizon = 5, model = "linear", in_press = FAL
   table <- data.frame(
     year = c(as.integer(years), last + ahead),
     documents = c(as.integer(counts), rep(NA_integer_, horizon)),
-    fitted = c(py_round(fitted, 2),
+    fitted = c(py_round(pmax(fitted, 0), 2),
                py_round(pmax(predict(last + ahead - years[1]), 0), 2)),
     kind = c(rep("observed", length(years)), rep("forecast", horizon)),
     stringsAsFactors = FALSE)
@@ -236,22 +292,23 @@ trend_forecast <- function(corpus, horizon = 5, model = "linear", in_press = FAL
        fit = list(model = model, slope = slope_value, slope_label = slope_label,
                   intercept = py_round(a, 3), r2 = py_round(r2, 4), rmse = py_round(rmse, 2),
                   years_used = length(counts), last_year = last,
-                  last_year_partial = any(pressed_years >= last) ||
-                    last %in% partial_years(per_year),
-                  in_press_documents = length(pressed_years)))
+                  last_year_partial = any(pressed_years >= last),
+                  in_press_documents = length(pressed_years)),
+       message = left_out_message(corpus, in_press, last_year))
 }
 
 #' @rdname cagr
 #' @export
 growth_summary <- function(corpus, in_press = FALSE, last_year = NULL) {
   check_corpus(corpus)
-  a <- agr(corpus, in_press)
-  r <- rgr_doubling_time(corpus, in_press)
+  a <- agr(corpus, in_press, last_year)
+  r <- rgr_doubling_time(corpus, in_press, last_year)
   per_year <- docs_per_year(corpus, in_press)
   left_out <- partial_years(per_year, last_year)
-  if (length(left_out)) {
-    a <- a[!a$year %in% left_out, ]
-    r <- r[!r$year %in% left_out, ]
+  lone <- isolated_years(per_year)
+  if (length(left_out) || length(lone)) {
+    a <- a[!a$year %in% c(left_out, lone), ]
+    r <- r[!r$year %in% c(left_out, lone), ]
   }
   rates <- a$agr[!is.na(a$agr)]
   rgr <- r$rgr[!is.na(r$rgr)]
@@ -265,6 +322,7 @@ growth_summary <- function(corpus, in_press = FALSE, last_year = NULL) {
     agr_mean = if (length(rates)) py_round(mean(rates), 2) else NULL,
     in_press_excluded = if (in_press) 0L else in_press_count(corpus),
     partial_years = left_out,
+    isolated_years = lone,
     partial_rule = if (length(left_out)) (if (!is.null(last_year)) "chosen" else "detected") else NULL,
     partial_years_documents = stats::setNames(lapply(left_out, count_of), as.character(left_out)),
     year_before = if (length(left_out)) count_of(left_out[1] - 1) else NULL,
@@ -292,8 +350,8 @@ growth_summary <- function(corpus, in_press = FALSE, last_year = NULL) {
 #' growth and `inflection_observed` whether it falls inside the years fitted
 #' (when it does not, the ceiling is an extrapolation).
 #'
-#' Both work on the complete years (articles in press and unfinished last
-#' years left out, as for [cagr()]).
+#' Both work on the complete years (articles in press, isolated first years
+#' and unfinished last years left out, as for [cagr()]).
 #'
 #' @inheritParams cagr
 #' @return A named list.

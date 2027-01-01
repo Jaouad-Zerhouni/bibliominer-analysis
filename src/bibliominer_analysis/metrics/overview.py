@@ -16,10 +16,12 @@ def main_information(corpus) -> Dict[str, Any]:
     - annual growth rate: compound rate between the first and the last complete
       year, ``(N_end/N_start)^(1/years) - 1``, over two years at least;
     - average document age: years since publication, counted from the corpus's
-      most recent year, not from today, so that it does not change with the day
-      of the analysis (1.34 for a 2019-2025 corpus; counted from 2026 it would
-      be 2.34: add the years between the last year and today to compare with a
-      count from the current year);
+      last complete year (the last year of the growth figures, `growth.complete_years`),
+      not from today, so that it does not change with the day of the analysis
+      (1.34 for a 2019-2025 corpus; counted from 2026 it would be 2.34: add the
+      years between that year and today to compare with a count from the
+      current year); a document of a later year (unfinished year, article in
+      press) counts as 0;
     - authors per document: mean number of distinct authors;
     - single-authored documents: one author;
     - international collaboration: share of documents signed by at least two
@@ -44,7 +46,10 @@ def main_information(corpus) -> Dict[str, Any]:
     # Average age
     age = None
     if not years.empty and y_max is not None:
-        age = round(float((y_max - years).mean()), 2)
+        from .growth import complete_years
+        complete = complete_years(corpus)
+        ref = int(complete.index.max()) if not complete.empty else y_max
+        age = round(float((ref - years).clip(lower=0).mean()), 2)
 
     # Authors
     from .people import authors_per_document
@@ -273,4 +278,6 @@ def most_cited_references(corpus, n: int = 20) -> pd.DataFrame:
            .reset_index(drop=True)
            .sort_values("local_citations", ascending=False, kind="stable")
            .reset_index(drop=True))
+    # A year, not a float ("2021", not "2021.0").
+    g["ref_year"] = pd.to_numeric(g["ref_year"], errors="coerce").astype("Int64")
     return g if n is None else g.head(n)

@@ -348,7 +348,8 @@ unify_spellings <- function(tables) {
     known <- !is.na(k$keyword)
     if (any(known)) {
       k <- data.table::copy(k)
-      text <- py_strip(as.character(k$keyword[known]))
+      # A keyword loses the acronym it defines ("machine unlearning (MU)").
+      text <- without_own_acronym(py_strip(as.character(k$keyword[known])))
       kind <- if ("kind" %in% names(k)) as.character(k$kind[known]) else rep("", length(text))
       norm <- paste0(kind, "|", py_lower(text))
       best <- most_used_by(norm, text)

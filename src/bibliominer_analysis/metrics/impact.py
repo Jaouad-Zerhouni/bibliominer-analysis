@@ -379,8 +379,12 @@ def normalized_citations(corpus) -> pd.DataFrame:
     ``normalized_citations``.
 
     1.0 is the mean of the year, 3.0 three times it: articles of different
-    years can be ranked together. A year without citations gives 0.
+    years can be ranked together. A year without citations gives 0. No value
+    (NaN) for the documents of an unfinished last year (`growth.partial_years`:
+    its documents have had no time to be cited, three citations would rank
+    first).
     """
+    from .growth import _docs_per_year, partial_years
     d = corpus.documents[["eid"]].copy()
     d["citations"] = pd.to_numeric(corpus.documents["cited_by"],
                                    errors="coerce").fillna(0).astype(int)
@@ -390,6 +394,8 @@ def normalized_citations(corpus) -> pd.DataFrame:
     d["year_mean_citations"] = means.round(2)
     d["normalized_citations"] = np.where(
         means > 0, (d["citations"] / means).round(3), 0.0)
+    unfinished = partial_years(_docs_per_year(corpus))
+    d.loc[d["year"].isin(unfinished), "normalized_citations"] = np.nan
     return d[["eid", "citations", "year_mean_citations", "normalized_citations"]]
 
 

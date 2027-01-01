@@ -119,6 +119,17 @@ def strip_copyright(text: Any) -> str:
     return text[:m.start()] if m else text
 
 
+#: A web address in a title or abstract ("https://github.com/x/y", "www.x.org",
+#: "github.com/x"): its pieces ("github", "com") are no terms.
+_URL = re.compile(r"(?:https?://|www\.)\S+|\b[\w\-]+(?:\.[\w\-]+)*\.(?:com|org|net|io|edu|ai)\b(?:/\S*)?",
+                  re.I)
+
+
+def strip_urls(text: str) -> str:
+    """The text without its web addresses."""
+    return _URL.sub(" ", text)
+
+
 _SENTENCE = re.compile(r"(?<=[.!?])\s+")
 _CHUNK = re.compile(r"[,;:()\[\]{}\"]")
 _RAW_TOKEN = re.compile(r"[A-Za-z0-9][A-Za-z0-9\-]*")
@@ -266,8 +277,8 @@ def _yake(sentences, stop, max_len: int) -> List[str]:
 
 def _text_series(corpus, field: str) -> pd.Series:
     docs = corpus.documents
-    title = docs["title"].fillna("")
-    abstract = docs["abstract"].fillna("").map(strip_copyright)
+    title = docs["title"].fillna("").map(str).map(strip_urls)
+    abstract = docs["abstract"].fillna("").map(strip_copyright).map(strip_urls)
     if field == "title":
         raw = title
     elif field == "abstract":
