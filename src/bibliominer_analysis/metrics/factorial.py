@@ -237,6 +237,8 @@ def conceptual_structure(corpus, method: str = "CA", kind: str = "author",
     ``terms`` carries ``keyword``, ``dim1``, ``dim2``, ``occurrences``,
     ``cluster``.
     """
+    if str(method).upper() not in ("CA", "MCA", "MDS"):
+        raise ValueError(f"unknown method {method!r}: use 'CA', 'MCA' or 'MDS'")
     matrix, labels, counts = _incidence(corpus, kind, top_n, min_documents)
     empty = {"method": method, "terms": pd.DataFrame(
         columns=["keyword", "dim1", "dim2", "occurrences", "cluster"]),
@@ -244,7 +246,7 @@ def conceptual_structure(corpus, method: str = "CA", kind: str = "author",
     if matrix is None:
         return empty
 
-    method = method.upper() if method.upper() in ("MDS", "MCA") else "CA"
+    method = method.upper()
     if method == "MDS":
         coords, explained = _classical_mds(_dissimilarity(matrix), 2)
     elif method == "MCA":

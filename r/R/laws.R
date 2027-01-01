@@ -109,6 +109,89 @@ kolmogorov_smirnov <- function(observed, theoretical, sample_size = NULL) {
        follows_lotka = d <= critical)
 }
 
+# Parametric bootstrap of the fitted law (Clauset, Shalizi & Newman, 2009),
+# with the Park-Miller "minimal standard" generator: the same draws as Python.
+LCG_A <- 16807
+LCG_M <- 2147483647
+LCG_BLOCK <- 1024L
+BOOT_TERMS <- 20000
+BOOT_ITERATIONS <- 40L
+
+# x * y mod LCG_M, exact in doubles: y is split in 16-bit halves.
+lcg_mulmod <- function(x, y) {
+  hi <- y %/% 65536
+  lo <- y %% 65536
+  ((x * hi) %% LCG_M * 65536 + x * lo) %% LCG_M
+}
+
+# n draws in (0, 1): x_k = seed * A^k mod M, k = 1..n, by blocks.
+lcg_uniforms <- function(n, seed) {
+  powers <- numeric(LCG_BLOCK)
+  p <- 1
+  for (i in seq_len(LCG_BLOCK)) {
+    p <- (p * LCG_A) %% LCG_M
+    powers[i] <- p
+  }
+  x <- seed %% LCG_M
+  if (x == 0) x <- 1
+  blocks <- ceiling(n / LCG_BLOCK)
+  out <- numeric(blocks * LCG_BLOCK)
+  for (b in seq_len(blocks)) {
+    out[(b - 1L) * LCG_BLOCK + seq_len(LCG_BLOCK)] <- lcg_mulmod(x, powers)
+    x <- lcg_mulmod(x, powers[LCG_BLOCK])
+  }
+  out[seq_len(n)] / LCG_M
+}
+
+# Largest gap between the cumulative shares of `values` and those of C/x^a.
+ks_gap <- function(values, exponent) {
+  zeta_a <- zeta_fn(exponent)
+  if (!is.finite(zeta_a) || zeta_a <= 0) return(NaN)
+  top <- max(values)
+  observed <- tabulate(as.integer(values), nbins = top) / length(values)
+  grid <- seq_len(top)
+  max(abs(cumsum(observed) - cumsum(grid^(-exponent) / zeta_a)))
+}
+
+boot_mle <- function(values, grid, log_grid) {
+  target <- mean(log(values))
+  lo <- 1.01
+  hi <- 6
+  for (i in seq_len(BOOT_ITERATIONS)) {
+    mid <- 0.5 * (lo + hi)
+    w <- grid^(-mid)
+    if (sum(log_grid * w) / sum(w) > target) lo <- mid else hi <- mid
+  }
+  0.5 * (lo + hi)
+}
+
+# p-value of the fitted law by parametric bootstrap: the share of samples of
+# the fitted law, each refitted, whose gap is at least the observed one.
+lotka_bootstrap <- function(per_author, exponent, n_boot = 500, seed = 1) {
+  values <- as.numeric(per_author)
+  if (n_boot <= 0 || !length(values) || !is.finite(exponent)) return(NULL)
+  d_obs <- ks_gap(values, exponent)
+  if (!is.finite(d_obs)) return(NULL)
+  terms <- BOOT_TERMS
+  if (exponent > 1) {
+    tail <- (1e-9 * (exponent - 1))^(1 / (1 - exponent))
+    terms <- min(BOOT_TERMS, max(1000, ceiling(tail)))
+  }
+  grid <- seq_len(terms)
+  log_grid <- log(grid)
+  w <- grid^(-exponent)
+  cdf <- cumsum(w / sum(w))
+  n <- length(values)
+  u <- lcg_uniforms(n * n_boot, seed)
+  hits <- 0L
+  for (b in seq_len(n_boot)) {
+    draws <- findInterval(u[(b - 1) * n + seq_len(n)], cdf) + 1L
+    sample <- as.numeric(pmin(draws, terms))
+    if (ks_gap(sample, boot_mle(sample, grid, log_grid)) >= d_obs) hits <- hits + 1L
+  }
+  hits / n_boot
+}
+
 #' Bibliometric laws
 #'
 #' `lotka()`: how many authors published x documents each, with the observed
@@ -120,6 +203,9 @@ kolmogorov_smirnov <- function(observed, theoretical, sample_size = NULL) {
 #' the exponent by maximum likelihood fitted on the whole distribution.
 #'
 #' @param corpus A `bibliominer_corpus`.
+#' @param n_boot Samples of the parametric bootstrap that tests the fitted law
+#'   (`p_value_bootstrap`, which `follows_lotka` then reads); 0 for none.
+#' @param seed Seed of the bootstrap draws (the same draws as the Python package).
 #' @param zones Bradford zones.
 #' @param n Rows of the Zipf table shown; the fit always covers all.
 #' @param kind Keywords read: "author".
@@ -129,7 +215,7 @@ kolmogorov_smirnov <- function(observed, theoretical, sample_size = NULL) {
 #' str(lotka(corpus), max.level = 1)
 #' bradford(corpus)
 #' @export
-lotka <- function(corpus) {
+lotka <- function(corpus, n_boot = 500, seed = 1) {
   check_corpus(corpus)
   a <- corpus$authors
   a <- a[nonblank(a$name)]
@@ -168,11 +254,16 @@ lotka <- function(corpus) {
   observed_grid[x] <- observed
   fitted_grid <- if (is.finite(constant)) constant * grid^(-exponent) else rep(NaN, length(grid))
   lotka_grid <- (1 / grid^2) / zeta2
+  ks <- kolmogorov_smirnov(observed_grid, fitted_grid, total_authors)
+  p_boot <- lotka_bootstrap(per_author, exponent, n_boot, seed)
+  ks["p_value_bootstrap"] <- list(if (is.null(p_boot)) NULL else py_round(p_boot, 4))
+  ks$n_boot <- if (is.null(p_boot)) 0L else as.integer(n_boot)
+  if (!is.null(p_boot)) ks$follows_lotka <- p_boot >= 0.05
   list(table = table,
        fit = list(exponent = exponent, constant = constant, r2 = ols$r2,
                   exponent_ols = ols$exponent),
        total_authors = total_authors,
-       ks_test = kolmogorov_smirnov(observed_grid, fitted_grid, total_authors),
+       ks_test = ks,
        ks_test_strict = kolmogorov_smirnov(observed_grid, lotka_grid, total_authors))
 }
 

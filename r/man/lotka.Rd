@@ -6,7 +6,7 @@
 \alias{zipf}
 \title{Bibliometric laws}
 \usage{
-lotka(corpus)
+lotka(corpus, n_boot = 500, seed = 1)
 
 bradford(corpus, zones = 3)
 
@@ -14,6 +14,11 @@ zipf(corpus, n = 100, kind = "author")
 }
 \arguments{
 \item{corpus}{A \code{bibliominer_corpus}.}
+
+\item{n_boot}{Samples of the parametric bootstrap that tests the fitted law
+(\code{p_value_bootstrap}, which \code{follows_lotka} then reads); 0 for none.}
+
+\item{seed}{Seed of the bootstrap draws (the same draws as the Python package).}
 
 \item{zones}{Bradford zones.}
 

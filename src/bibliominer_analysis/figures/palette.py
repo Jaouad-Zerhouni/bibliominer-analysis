@@ -74,6 +74,8 @@ def short_text(text: object, limit: int = 24) -> str:
 
 #: Journal column widths, in millimetres.
 FIGURE_WIDTHS = {"single": 90.0, "double": 190.0}
+#: The narrowest figure accepted, in millimetres.
+MIN_WIDTH_MM = 30.0
 
 
 _TARGET_WIDTH_IN = _contextvars.ContextVar("target_width_in", default=None)
@@ -86,6 +88,10 @@ def width_inches(width: Any) -> Optional[float]:
     mm = FIGURE_WIDTHS.get(width) if isinstance(width, str) else float(width)
     if mm is None or mm <= 0:
         raise ValueError("width: 'single', 'double' or a number of millimetres, not %r" % (width,))
+    # 3.5 is a width in inches read as millimetres: no figure is that narrow.
+    if mm < MIN_WIDTH_MM:
+        raise ValueError(f"width {width!r} is read in millimetres: at least {MIN_WIDTH_MM:g} "
+                         f"(a column is about 90; {width!r} inches is {float(mm) * 25.4:g} mm)")
     return mm / 25.4
 
 

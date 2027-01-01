@@ -86,6 +86,24 @@ def complete_years(corpus, in_press: bool = False,
     return per_year.drop(cut) if cut else per_year
 
 
+def left_out_message(corpus, in_press: bool = False,
+                     last_year: Optional[int] = None) -> Optional[str]:
+    """What `complete_years` leaves out, in words: the articles in press and the
+    documents of the partial last years. None when nothing is left out."""
+    per_year = _docs_per_year(corpus, in_press)
+    parts = []
+    if not in_press:
+        n_press = int(_docs_per_year(corpus, True).sum() - per_year.sum())
+        if n_press:
+            parts.append(f"{n_press} article(s) in press (in_press keeps them)")
+    cut = partial_years(per_year, last_year)
+    n_cut = int(per_year.loc[cut].sum()) if cut else 0
+    if n_cut:
+        parts.append(f"{n_cut} document(s) of the partial year(s) "
+                     f"{', '.join(str(y) for y in cut)} (last_year sets the last complete year)")
+    return ("Left out: " + "; ".join(parts) + ".") if parts else None
+
+
 def cagr(corpus, in_press: bool = False, last_year: Optional[int] = None) -> Optional[float]:
     """Compound annual growth, as a percentage, from the first year to the
     last complete one (`partial_years`, or ``last_year``), articles in press
@@ -478,7 +496,8 @@ def growth_models(corpus, in_press: bool = False,
     (inside the years fitted: when it is not, the ceiling is an extrapolation),
     ``peak_rate`` (documents per year at the inflection: Kr/4, Kr/e).
     ``table``: per year, the documents, the cumulative count and each law's
-    fitted value.
+    fitted value. ``message`` says which documents the fit leaves out (articles
+    in press, partial years), None when none.
     """
     per_year = complete_years(corpus, in_press, last_year)
     cols = ["model", "parameters", "r2", "aic", "delta_aic", "rate", "ceiling",
@@ -538,4 +557,4 @@ def growth_models(corpus, in_press: bool = False,
     for name, _ in GROWTH_MODELS:
         table[name] = np.round(fitted[name], 2)
     return {"models": pd.DataFrame(rows, columns=cols), "table": table,
-            "best": best, "message": None}
+            "best": best, "message": left_out_message(corpus, in_press, last_year)}

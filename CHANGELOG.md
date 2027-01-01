@@ -1,5 +1,36 @@
 # Changelog
 
+## Unreleased
+
+* References in the newer Scopus format ("Surname, I., Surname, I., Title,
+  Journal, ...") have their cited authors read apart from the title; an
+  unstructured reference is kept whole in `ref_raw`, with no author invented.
+* Co-citation of authors counts one person once: "Park, T." and "T. Park",
+  and an initial form ("Smith J.") written for a full name the corpus uses in
+  at least 80 % of its forms, are merged before counting.
+* `lotka()` gives a parametric bootstrap p-value (`p_value_bootstrap`, 500
+  draws by default, `n_boot` and `seed` to change them); `follows_lotka` now
+  reads it, the asymptotic p-value being too lenient for a fitted exponent.
+  The draws are the same in Python and R.
+* A keyword that `keyword_variants()` would merge with another in the top list
+  raises a warning once, pointing to `apply_thesaurus()` (`top_keywords`,
+  `co_word`, `thematic_map`, keyword networks).
+* `network_metrics()` warns when the algorithm finds a single community. The
+  network summary follows the communities it annotates.
+* GEXF and GraphML export: an attribute holding whole numbers on some nodes
+  and fractions on others is written with one type.
+* Two-letter acronyms are read from the corpus only when at least ten
+  definitions agree at 95 %.
+* Clearer errors: `conceptual_structure()` refuses an unknown method (CA, MCA
+  or MDS), the language `kind` message names "author" and "all", and figure
+  widths below 30 mm are refused. `growth_models()` returns a `message` naming
+  the in-press articles and the partial years it left out.
+* Faster: `most_cited_references()` aggregates only the references it keeps,
+  and the topic model picks sparse products when the corpus is sparse. Results
+  are unchanged.
+* In fractional networks the degree adds the unrounded weights, so a node's
+  degree no longer depends on the order of the additions.
+
 ## 0.2.3 (2026-12-31)
 
 * With pandas 3, co-citation, bibliographic coupling and reference bursts no

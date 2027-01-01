@@ -58,6 +58,18 @@ def _scalar(value: Any):
     return _xml_text(value)
 
 
+def _one_type_per_attribute(items) -> None:
+    """Both formats declare one type per attribute: an attribute holding a real
+    anywhere ("degree" 2.5 under fractional counting) is written as a real
+    everywhere, its integers included."""
+    real = {k for d in items for k, v in d.items() if isinstance(v, float)}
+    for d in items:
+        for k in real & d.keys():
+            v = d[k]
+            if isinstance(v, int) and not isinstance(v, bool):
+                d[k] = float(v)
+
+
 def _prepared(graph: Dict[str, Any]) -> Dict[str, Any]:
     """The network with communities and positions: those of the package's
     figure (`render_network`), computed if it does not carry them yet."""
@@ -93,6 +105,8 @@ def to_networkx(graph: Dict[str, Any], directed: Optional[bool] = None):
         attrs = {k: _scalar(v) for k, v in edge.items() if k not in ("source", "target")}
         G.add_edge(_xml_text(edge["source"]), _xml_text(edge["target"]),
                    **{k: v for k, v in attrs.items() if v is not None})
+    _one_type_per_attribute([d for _, d in G.nodes(data=True)])
+    _one_type_per_attribute([d for _, _, d in G.edges(data=True)])
     return G
 
 

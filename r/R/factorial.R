@@ -188,13 +188,16 @@ choose_k <- function(X, k_max = 8) {
 conceptual_structure <- function(corpus, method = "CA", kind = "author", top_n = 50,
                                  min_documents = 2, n_clusters = NULL) {
   check_corpus(corpus)
+  if (!toupper(method) %in% c("CA", "MCA", "MDS")) {
+    stop(sprintf("unknown method '%s': use 'CA', 'MCA' or 'MDS'", method), call. = FALSE)
+  }
   empty <- list(method = method,
                 terms = data.frame(keyword = character(), dim1 = numeric(), dim2 = numeric(),
                                    occurrences = integer(), cluster = integer()),
                 explained = list(), clusters = list())
   inc <- keyword_incidence(corpus, kind, top_n, min_documents)
   if (is.null(inc)) return(empty)
-  method <- if (toupper(method) %in% c("MDS", "MCA")) toupper(method) else "CA"
+  method <- toupper(method)
   if (method == "MDS") {
     m <- classical_mds(salton_dissimilarity(inc$matrix), 2)
     m$coords <- fix_signs(m$coords)

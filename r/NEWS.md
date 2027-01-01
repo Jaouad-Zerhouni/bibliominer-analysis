@@ -1,5 +1,22 @@
 # bibliominerAnalysis (development version)
 
+* Fractional counting in the co-occurrence networks, as in the Python package:
+  `counting = "fractional"` in `network()`, `co_word()`, `co_citation()`,
+  `co_authorship()`, `co_institution()`, `co_country()`, `co_city()` and
+  `co_citation_authors()`. A document with n items gives each pair 1/(n - 1);
+  `min_weight` then counts documents, kept in each link's `documents`.
+* References in the newer Scopus format have their cited authors read apart
+  from the title; co-citation of authors merges "Park, T." with "T. Park" and
+  an initial form with the full name the corpus mostly writes (and is much
+  faster on large corpora).
+* `lotka()` gives a parametric bootstrap p-value (`p_value_bootstrap`,
+  `n_boot`, `seed`), drawn exactly as in Python; `follows_lotka` reads it.
+* `network_metrics()` warns when the algorithm finds a single community.
+* Two-letter acronyms need ten agreeing definitions; `conceptual_structure()`
+  refuses an unknown method; figure widths below 30 mm are refused;
+  `growth_models()` returns a `message` on what it left out; the topic model
+  uses the same stop words as Python.
+
 * Units (`level = "subparent"`): one unit's name under two institutions now names two units,
   "Faculty of Sciences (University A)", in rankings, impact tables and networks; they were added
   up.

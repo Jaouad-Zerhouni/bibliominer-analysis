@@ -129,7 +129,8 @@ keyword_table <- function(keywords, kind = "author") {
          "did not write them. Use kind = \"author\".", call. = FALSE)
   }
   if (!kind %in% c("author", "all")) {
-    stop("Unknown keyword kind \"", kind, "\": use \"author\".", call. = FALSE)
+    stop("Unknown keyword kind \"", kind, "\": use \"author\" or \"all\" (the same set: ",
+         "only author keywords are read).", call. = FALSE)
   }
   if (!nrow(keywords)) return(keywords)
   keywords[as.character(keywords$kind) == "author"]

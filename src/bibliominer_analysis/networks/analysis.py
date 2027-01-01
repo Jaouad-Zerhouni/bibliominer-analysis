@@ -243,7 +243,21 @@ def annotate(graph: Dict[str, Any], communities: bool = True,
            if communities else {}),
         **({OVERLAY_FIELDS[overlay_score]: overlay.get(node["id"])} if overlay else {}),
     } for node in graph["nodes"]]
+    # A summary computed before belongs to another partition: its modularity is
+    # recomputed on the communities found here.
+    if "summary" in graph:
+        out["summary"] = graph_summary(out)
     return out
+
+
+def warn_single_community(graph: Dict[str, Any], algorithm: str) -> None:
+    """Warns when the communities of an annotated network are a single group:
+    the algorithm found no structure (Infomap on a dense network, often)."""
+    nodes = graph.get("nodes") or []
+    if (len(nodes) > 1 and graph.get("edges")
+            and {n.get("community") for n in nodes} == {1}):
+        warnings.warn(f"{algorithm} found a single community: try another algorithm, "
+                      "a higher resolution or a higher min_weight", RuntimeWarning, stacklevel=3)
 
 
 def _communities_on_nodes(graph: Dict[str, Any]) -> Optional[List[set]]:

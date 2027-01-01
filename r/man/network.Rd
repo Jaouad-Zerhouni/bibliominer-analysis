@@ -23,7 +23,8 @@ network(
   select = "citations",
   exclude_reviews = FALSE,
   algorithm = "louvain",
-  overlay_score = "year"
+  overlay_score = "year",
+  counting = "full"
 )
 
 network_metrics(
@@ -105,6 +106,9 @@ citation_balance(
 
 \item{overlay_score}{The score: "year" (mean publication year), "citations" or
 "normalized_citations".}
+
+\item{counting}{"full" or "fractional" (a document with n items gives each
+pair 1/(n - 1); \code{min_weight} then counts documents), not for coupling.}
 
 \item{graph}{A network.}
 

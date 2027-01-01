@@ -147,7 +147,8 @@ def test_lotka_exposes_the_test():
         _doc(3, authors="1:C."),
     ]))
     ks = c.lotka()["ks_test"]
-    assert set(ks) == {"d", "p_value", "critical_5pct", "follows_lotka"}
+    assert set(ks) == {"d", "p_value", "critical_5pct", "follows_lotka",
+                       "p_value_bootstrap", "n_boot"}
 
 
 # Direct citation

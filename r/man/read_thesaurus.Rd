@@ -21,7 +21,7 @@ Read a keyword thesaurus
 }
 \examples{
 read_thesaurus(c(SVM = "support vector machines",
-                 SDEE = "software development effort estimation"))
+               SDEE = "software development effort estimation"))
 path <- tempfile(fileext = ".csv")
 writeLines(c("keyword,replace_by", "ann,neural networks"), path)
 read_thesaurus(path)

@@ -306,6 +306,25 @@ print(by_year(corpus))
 Every metric takes the same `Corpus` and returns plain Python / pandas
 objects, nothing to unwrap, nothing to serialise.
 
+A few readings need care:
+
+* **The words of the search query.** Every document matches them, so they top
+  the keyword rankings and tie every theme to every other. Leave them out with
+  `corpus.without_keywords([...])`, or with `exclude=` in `co_word`,
+  `thematic_map` and `network`.
+* **Dense networks.** When most nodes are linked, community detection can find
+  a single community (`network_metrics` then warns). Raise `min_weight`, lower
+  `top_n`, normalise the weights (`normalization="association"`) or raise the
+  `resolution`.
+* **The thematic map's quadrants** are cut at the median centrality and the
+  median density of the themes found. With a handful of themes, one theme more
+  or less moves the medians: read a theme near a cut as borderline, not as
+  belonging to one quadrant.
+* **The average document age** (`main_information`) is counted from the
+  corpus's most recent year, not from today, so it does not change with the
+  day of the analysis: add the years since that last year to compare it with
+  an age counted from the current year.
+
 ## Requirements
 
 Python ≥ 3.9. Depends on pandas, numpy, networkx and matplotlib, all pure

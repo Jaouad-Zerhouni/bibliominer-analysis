@@ -108,7 +108,10 @@ def test_unstructured_reference_kept():
     r = P.parse_references("Some old raw reference, 1998")
     assert len(r) == 1
     assert r[0]["ref_doi"] is None
-    assert "1998" in r[0]["ref_title"]
+    # No author's name in front: the first piece is the title, the whole text stays.
+    assert r[0]["ref_authors"] is None
+    assert r[0]["ref_title"] == "Some old raw reference"
+    assert r[0]["ref_raw"] == "Some old raw reference, 1998"
 
 
 def test_empty_references():

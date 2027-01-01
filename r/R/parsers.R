@@ -282,6 +282,12 @@ DOI_PATTERN <- "10\\.\\d{4,9}/[^\\s,;]+"
 # An author as a raw reference writes it: "Gonzalez A.J.", "Santos Jr. E.".
 REF_AUTHOR_PATTERN <- "^[^\\d,;()]+ [A-Z][a-z]?\\.(?:[ -]?[A-Z][a-z]?\\.)*$"
 
+# A name followed by its initials ("Raza M.A."), or "et al.".
+is_ref_author <- function(piece) {
+  piece <- py_strip(piece)
+  stringi::stri_detect_regex(piece, REF_AUTHOR_PATTERN) || py_lower(piece) %in% c("et al.", "et al")
+}
+
 # The raw references of a cell. A reference without "(year)" ("Dinh H.,
 # Consistency of test case..., Proceedings of ICTAI 2004") also ends at the
 # next ";" when its last part holds the title (a comma) and what follows is an
@@ -348,12 +354,26 @@ parse_references <- function(cell) {
     years <- years[!is.na(years)]
     doi <- stringi::stri_extract_first_regex(item, DOI_PATTERN)
     parts <- py_strip(stringi::stri_split_fixed(item, ";")[[1]])
-    last <- parts[length(parts)]
-    cut <- stringi::stri_locate_first_fixed(last, ", ")[1, 1]
-    last_author <- if (is.na(cut)) last else stringi::stri_sub(last, 1L, cut - 1L)
-    rest <- if (is.na(cut)) "" else stringi::stri_sub(last, cut + 2L)
-    authors <- parts[-length(parts)]
-    authors <- c(authors[nzchar(authors)], if (nzchar(rest)) last_author)
+    # The authors end at the first part holding a comma; a ";" after it belongs
+    # to the title.
+    hit <- which(grepl(", ", parts, fixed = TRUE))
+    if (!length(hit)) {
+      authors <- parts[-length(parts)]
+      authors <- authors[nzchar(authors)]
+      rest <- ""
+    } else {
+      kk <- hit[1]
+      pieces <- stringi::stri_split_fixed(parts[kk], ", ")[[1]]
+      # Newer exports separate the authors by "," too: every leading piece shaped
+      # as a name is an author. After authors written with ";", the first piece
+      # is the last author whatever its shape.
+      m <- if (kk > 1L) 1L else 0L
+      while (m < length(pieces) - 1L && is_ref_author(pieces[m + 1L])) m <- m + 1L
+      before <- parts[seq_len(kk - 1L)]
+      authors <- c(before[nzchar(before)], pieces[seq_len(m)])
+      rest <- paste(c(paste(pieces[(m + 1L):length(pieces)], collapse = ", "),
+                      parts[-seq_len(kk)]), collapse = "; ")
+    }
     title <- if (nzchar(rest)) py_strip(stringi::stri_split_fixed(rest, ", ")[[1]][1]) else item
     if (!is.na(doi)) out$ref_doi[k] <- py_lower(stringi::stri_replace_first_regex(doi, "\\.+$", ""))
     if (length(years)) out$ref_year[k] <- py_int(years[length(years)])

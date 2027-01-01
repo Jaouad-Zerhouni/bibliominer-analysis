@@ -17,8 +17,9 @@ applied in this order:
      only loses a lowercase "s" ("SVMs" -> "SVM", never "GIS" -> "GI");
    - ``acronym``: an acronym merged into its long form when the corpus
      defines it ("support vector machine (SVM)"), always the same way, at
-     least twice, with three letters or more. An acronym defined two ways
-     in one corpus stays.
+     least twice, with three letters or more; a two-letter acronym ("AI")
+     needs ten definitions, 95 % of them the same. An acronym defined two
+     ways in one corpus stays.
 
 `keyword_variants` lists every merge before it is applied; saved and
 corrected by hand, it becomes the user's thesaurus. Only author keywords
@@ -258,6 +259,10 @@ ACRONYM_MIN_DEFINITIONS = 2
 #: ... and only with at least this many letters ("AI", "ML", "RF" are ambiguous).
 #: A keyword defining its own acronym ("Random forest (RF)") still loses its brackets.
 ACRONYM_MIN_LETTERS = 3
+#: A two-letter acronym ("AI", "ML") is merged only on strong evidence: this many
+#: definitions, agreeing at this share.
+ACRONYM_SHORT_MIN_DEFINITIONS = 10
+ACRONYM_SHORT_AGREEMENT = 0.95
 
 
 def _dominant(longs: Counter) -> Optional[Tuple[str, int, int]]:
@@ -447,8 +452,11 @@ def _variant_table(corpus, rules: Sequence[str]) -> pd.DataFrame:
             if dominant is None or not bare:
                 continue
             long, n_best, total = dominant
-            if (n_best < ACRONYM_MIN_DEFINITIONS
-                    or sum(c.isalnum() for c in core) < ACRONYM_MIN_LETTERS):
+            letters = sum(c.isalnum() for c in core)
+            short_ok = (letters == 2 and n_best >= ACRONYM_SHORT_MIN_DEFINITIONS
+                        and n_best / total >= ACRONYM_SHORT_AGREEMENT)
+            if n_best < ACRONYM_MIN_DEFINITIONS or (letters < ACRONYM_MIN_LETTERS
+                                                    and not short_ok):
                 continue
             evidence = f"{core} defined as \"{long}\" {n_best} time(s)"
             if n_best < total:

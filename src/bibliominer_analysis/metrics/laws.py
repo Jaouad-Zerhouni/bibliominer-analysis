@@ -149,9 +149,96 @@ def _lotka_mle(values: np.ndarray, lo: float = 1.01, hi: float = 6.0,
     return 0.5 * (lo + hi)
 
 
+# Parametric bootstrap of the fitted law (Clauset, Shalizi & Newman, 2009)
+
+#: Park-Miller "minimal standard" generator: the same draws in Python and R.
+_LCG_A = 16807
+_LCG_M = 2147483647
+_LCG_BLOCK = 1024
+#: Support of the simulated laws, and bisection steps of their exponent.
+_BOOT_TERMS = 20_000
+_BOOT_ITERATIONS = 40
+
+
+def _uniforms(n: int, seed: int) -> np.ndarray:
+    """``n`` draws in (0, 1): x_k = seed * A^k mod M, k = 1..n, by blocks."""
+    powers = np.empty(_LCG_BLOCK, dtype=np.int64)
+    p = 1
+    for i in range(_LCG_BLOCK):
+        p = p * _LCG_A % _LCG_M
+        powers[i] = p
+    x = int(seed) % _LCG_M or 1
+    out = []
+    for _ in range(-(-n // _LCG_BLOCK)):
+        out.append(x * powers % _LCG_M)
+        x = x * int(powers[-1]) % _LCG_M
+    return np.concatenate(out)[:n] / _LCG_M
+
+
+def _ks_gap(values: np.ndarray, exponent: float) -> float:
+    """Largest gap between the cumulative shares of ``values`` (documents per
+    author) and those of the law C/x^a, over the levels 1..max."""
+    zeta_a = _zeta(exponent)
+    if not np.isfinite(zeta_a) or zeta_a <= 0:
+        return float("nan")
+    top = int(values.max())
+    observed = np.bincount(values.astype(np.int64), minlength=top + 1)[1:] / values.size
+    grid = np.arange(1, top + 1, dtype=float)
+    fitted = grid ** (-exponent) / zeta_a
+    return float(np.max(np.abs(np.cumsum(observed) - np.cumsum(fitted))))
+
+
+def _boot_mle(values: np.ndarray, grid: np.ndarray, log_grid: np.ndarray) -> float:
+    """The exponent of a simulated sample, by bisection as `_lotka_mle` on the
+    support of the simulated law."""
+    target = float(np.mean(np.log(values)))
+    lo, hi = 1.01, 6.0
+    for _ in range(_BOOT_ITERATIONS):
+        mid = 0.5 * (lo + hi)
+        w = grid ** (-mid)
+        if float(np.sum(log_grid * w) / np.sum(w)) > target:
+            lo = mid
+        else:
+            hi = mid
+    return 0.5 * (lo + hi)
+
+
+def lotka_bootstrap(per_author: np.ndarray, exponent: float, n_boot: int = 500,
+                    seed: int = 1) -> Optional[float]:
+    """p-value of the fitted law by parametric bootstrap: ``n_boot`` samples of
+    the fitted law, each refitted, and the share whose Kolmogorov-Smirnov gap
+    is at least the observed one. The plain Kolmogorov p-value is too lenient
+    when the exponent comes from the same data. None without a law to test."""
+    values = np.asarray(per_author, dtype=float)
+    if n_boot <= 0 or values.size == 0 or not np.isfinite(exponent):
+        return None
+    d_obs = _ks_gap(values, exponent)
+    if not np.isfinite(d_obs):
+        return None
+    # The support stops where the law's tail falls below 1e-9 (sum of x^-a beyond
+    # k ~ k^(1-a)/(a-1)): a steep law needs a few thousand levels, not 20,000.
+    terms = _BOOT_TERMS
+    if exponent > 1.0:
+        tail = (1e-9 * (exponent - 1.0)) ** (1.0 / (1.0 - exponent))
+        terms = int(min(_BOOT_TERMS, max(1000.0, np.ceil(tail))))
+    grid = np.arange(1, terms + 1, dtype=float)
+    log_grid = np.log(grid)
+    w = grid ** (-exponent)
+    cdf = np.cumsum(w / np.sum(w))
+    n = values.size
+    u = _uniforms(n * int(n_boot), seed)
+    hits = 0
+    for b in range(int(n_boot)):
+        draws = np.searchsorted(cdf, u[b * n:(b + 1) * n], side="right") + 1
+        sample = np.minimum(draws, terms).astype(float)
+        d_b = _ks_gap(sample, _boot_mle(sample, grid, log_grid))
+        hits += bool(d_b >= d_obs)
+    return hits / int(n_boot)
+
+
 # Lotka, author productivity
 
-def lotka(corpus) -> Dict[str, object]:
+def lotka(corpus, n_boot: int = 500, seed: int = 1) -> Dict[str, object]:
     """Number of authors by number of publications.
 
     Returns ``{"table": DataFrame, "fit": {...}}``. A row reads "``n_authors``
@@ -164,7 +251,10 @@ def lotka(corpus) -> Dict[str, object]:
     - ``share_lotka``: strict Lotka, exponent 2, ``(1/x²)/ζ(2)``.
 
     The fitted law asks whether production follows a power law; strict Lotka,
-    whether it follows Lotka's.
+    whether it follows Lotka's. The test of the fitted law adds
+    ``p_value_bootstrap`` (`lotka_bootstrap`, ``n_boot`` samples drawn from
+    ``seed``) and its ``follows_lotka`` reads it (p >= 0.05); ``n_boot=0`` keeps
+    the critical value alone.
     """
     a = corpus.authors
     a = a[a["name"].notna() & (a["name"].map(str).str.strip() != "")]
@@ -225,11 +315,16 @@ def lotka(corpus) -> Dict[str, object]:
         else np.full_like(grid, np.nan)
     lotka_grid = (1.0 / grid ** 2) / zeta2
 
+    ks = kolmogorov_smirnov(observed_grid, fitted_grid, sample_size=total_authors)
+    p_boot = lotka_bootstrap(per_author.to_numpy(dtype=float), exponent, n_boot, seed)
+    ks["p_value_bootstrap"] = None if p_boot is None else round(p_boot, 4)
+    ks["n_boot"] = int(n_boot) if p_boot is not None else 0
+    if p_boot is not None:
+        ks["follows_lotka"] = bool(p_boot >= 0.05)
     return {"table": table, "fit": fit,
             "total_authors": total_authors,
             # Two tests: the fitted law, and strict Lotka.
-            "ks_test": kolmogorov_smirnov(observed_grid, fitted_grid,
-                                          sample_size=total_authors),
+            "ks_test": ks,
             "ks_test_strict": kolmogorov_smirnov(observed_grid, lotka_grid,
                                                  sample_size=total_authors)}
 

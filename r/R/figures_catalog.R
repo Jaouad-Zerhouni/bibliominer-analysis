@@ -911,5 +911,10 @@ figure_width_in <- function(width) {
   if (length(mm) != 1 || is.na(mm) || mm <= 0) {
     stop("width: 'single', 'double' or a number of millimetres", call. = FALSE)
   }
+  # 3.5 is a width in inches read as millimetres: no figure is that narrow.
+  if (mm < 30) {
+    stop(sprintf("width %s is read in millimetres: at least 30 (a column is about 90; %s inches is %s mm)",
+                 format(width), format(width), format(mm * 25.4)), call. = FALSE)
+  }
   mm / 25.4
 }

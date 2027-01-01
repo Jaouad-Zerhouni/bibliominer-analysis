@@ -1,0 +1,63 @@
+# The R package (r/), checked as CRAN checks it, on the three operating
+# systems with the newest R, and with the oldest R that DESCRIPTION accepts.
+# Its tests compare each result with what the Python package computed
+# (fixtures committed in r/tests/testthat/fixtures).
+
+name: r-package
+
+on:
+  push:
+    paths:
+      - r/**
+      - .github/workflows/r-package.yml
+  pull_request:
+    paths:
+      - r/**
+      - .github/workflows/r-package.yml
+  workflow_dispatch:
+
+concurrency:
+  group: r-package-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    timeout-minutes: 40
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+        r: [release]
+        include:
+          # The oldest R that DESCRIPTION accepts, with CRAN as it was when
+          # that R was current (a dated Posit snapshot).
+          - os: ubuntu-22.04
+            r: "4.2"
+            snapshot: "2023-04-20"
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - uses: actions/checkout@v5
+
+      - uses: r-lib/actions/setup-r@v2
+        with:
+          r-version: ${{ matrix.r }}
+          use-public-rspm: ${{ !matrix.snapshot }}
+
+      - name: CRAN as of the snapshot
+        if: matrix.snapshot
+        run: |
+          echo 'options(repos = c(CRAN = "https://packagemanager.posit.co/cran/__linux__/jammy/${{ matrix.snapshot }}"))' |
+            sudo tee -a "$(Rscript -e 'cat(R.home("etc"))')/Rprofile.site"
+
+      - uses: r-lib/actions/setup-r-dependencies@v2
+        with:
+          working-directory: r
+          extra-packages: any::rcmdcheck
+          needs: check
+
+      # No PDF manual: it needs LaTeX, and CRAN builds it itself.
+      - uses: r-lib/actions/check-r-package@v2
+        with:
+          working-directory: r
+          args: 'c("--no-manual", "--as-cran")'

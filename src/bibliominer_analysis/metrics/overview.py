@@ -16,7 +16,10 @@ def main_information(corpus) -> Dict[str, Any]:
     - annual growth rate: compound rate between the first and the last complete
       year, ``(N_end/N_start)^(1/years) - 1``, over two years at least;
     - average document age: years since publication, counted from the corpus's
-      most recent year, not from today;
+      most recent year, not from today, so that it does not change with the day
+      of the analysis (1.34 for a 2019-2025 corpus; counted from 2026 it would
+      be 2.34: add the years between the last year and today to compare with a
+      count from the current year);
     - authors per document: mean number of distinct authors;
     - single-authored documents: one author;
     - international collaboration: share of documents signed by at least two
@@ -255,6 +258,12 @@ def most_cited_references(corpus, n: int = 20) -> pd.DataFrame:
         return empty
 
     r = r.drop_duplicates(subset=["eid", "key"])
+    # The n most cited first (ties in key order, as the stable sort below), then
+    # their details: the most used title of 170,000 references took seconds.
+    counts = r.groupby("key")["eid"].nunique()
+    order = sorted(counts.items(), key=lambda kv: (-kv[1], kv[0]))
+    top = [kv[0] for kv in (order if n is None else order[:n])]
+    r = r[r["key"].isin(top)]
     g = (r.groupby("key")
            .agg(reference=("ref_title", lambda s: s.dropna().mode().iat[0]
                            if not s.dropna().empty else None),
@@ -264,4 +273,4 @@ def most_cited_references(corpus, n: int = 20) -> pd.DataFrame:
            .reset_index(drop=True)
            .sort_values("local_citations", ascending=False, kind="stable")
            .reset_index(drop=True))
-    return g.head(n)
+    return g if n is None else g.head(n)

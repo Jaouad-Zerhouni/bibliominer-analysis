@@ -66,15 +66,19 @@ most_normalized_documents <- function(corpus, n = 25) {
 }
 
 unit_graph <- function(corpus, unit, top_n, min_weight, kind, level, select = "citations",
-                       exclude_reviews = FALSE) {
+                       exclude_reviews = FALSE, counting = "full") {
+  check_counting(counting)
+  if (unit == "coupling" && counting != "full") {
+    stop("A coupling link counts shared references: counting='full' only", call. = FALSE)
+  }
   switch(unit,
-    authors = co_authorship(corpus, top_n, min_weight),
-    keywords = co_word(corpus, top_n, min_weight, kind),
-    institutions = co_institution(corpus, top_n, min_weight, level),
-    countries = co_country(corpus, top_n, min_weight),
-    cities = co_city(corpus, top_n, min_weight),
-    references = co_citation(corpus, top_n, min_weight),
-    "cited-authors" = co_citation_authors(corpus, top_n, min_weight),
+    authors = co_authorship(corpus, top_n, min_weight, counting = counting),
+    keywords = co_word(corpus, top_n, min_weight, kind, counting = counting),
+    institutions = co_institution(corpus, top_n, min_weight, level, counting = counting),
+    countries = co_country(corpus, top_n, min_weight, counting = counting),
+    cities = co_city(corpus, top_n, min_weight, counting = counting),
+    references = co_citation(corpus, top_n, min_weight, counting = counting),
+    "cited-authors" = co_citation_authors(corpus, top_n, min_weight, counting = counting),
     coupling = bibliographic_coupling(corpus, top_n, min_weight, select, exclude_reviews),
     stop("unit must be one of ", paste(NETWORK_UNITS, collapse = ", "), call. = FALSE))
 }
@@ -106,6 +110,8 @@ unit_graph <- function(corpus, unit, top_n, min_weight, kind, level, select = "c
 #' @param algorithm Community detection: "louvain", "leiden", "walktrap" or "infomap".
 #' @param exclude Keywords left out first.
 #' @param select,exclude_reviews Which documents a coupling network keeps.
+#' @param counting "full" or "fractional" (a document with n items gives each
+#'   pair 1/(n - 1); `min_weight` then counts documents), not for coupling.
 #' @param size Cells per side of the density grid.
 #' @param layout The placement the density is drawn on: "mds" or "vos" (see
 #'   [network_layout()]).
@@ -121,11 +127,11 @@ unit_graph <- function(corpus, unit, top_n, min_weight, kind, level, select = "c
 network <- function(corpus, unit = "authors", top_n = 50, min_weight = 1, normalization = "none",
                     overlay = FALSE, kind = "author", level = "parent", resolution = 1,
                     exclude = NULL, select = "citations", exclude_reviews = FALSE,
-                    algorithm = "louvain", overlay_score = "year") {
+                    algorithm = "louvain", overlay_score = "year", counting = "full") {
   check_corpus(corpus)
   if (length(exclude)) corpus <- without_keywords(corpus, exclude)
   graph <- normalize_network(unit_graph(corpus, unit, top_n, min_weight, kind, level, select,
-                                        exclude_reviews), normalization)
+                                        exclude_reviews, counting), normalization)
   ou <- if (overlay && unit %in% names(OVERLAY_UNITS)) OVERLAY_UNITS[[unit]] else NULL
   graph <- network_metrics(corpus, graph, overlay_unit = ou, level = level,
                            resolution = resolution, kind = kind, algorithm = algorithm,
@@ -140,8 +146,14 @@ network_metrics <- function(corpus, graph, overlay_unit = NULL, level = "parent"
                             kind = "author", algorithm = "louvain", overlay_score = "year") {
   overlay <- if (!is.null(overlay_unit)) overlay_values(corpus, overlay_unit, overlay_score, level, kind) else NULL
   if (!is.null(overlay) && !length(overlay)) overlay <- NULL
-  annotate(graph, overlay = overlay, resolution = resolution, algorithm = algorithm,
-           overlay_score = overlay_score)
+  out <- annotate(graph, overlay = overlay, resolution = resolution, algorithm = algorithm,
+                  overlay_score = overlay_score)
+  com <- out$nodes$community
+  if (!is.null(com) && length(com) > 1L && NROW(graph$edges) && all(com == 1L)) {
+    warning(algorithm, " found a single community: try another algorithm, ",
+            "a higher resolution or a higher min_weight", call. = FALSE)
+  }
+  out
 }
 
 #' @rdname network

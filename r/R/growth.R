@@ -50,6 +50,25 @@ complete_years <- function(corpus, in_press = FALSE, last_year = NULL) {
   if (length(cut)) per_year[!as.integer(names(per_year)) %in% cut] else per_year
 }
 
+# What complete_years() leaves out, in words: the articles in press and the
+# documents of the partial last years. NULL when nothing is left out.
+left_out_message <- function(corpus, in_press = FALSE, last_year = NULL) {
+  per_year <- docs_per_year(corpus, in_press)
+  parts <- character()
+  if (!in_press) {
+    n_press <- sum(docs_per_year(corpus, TRUE)) - sum(per_year)
+    if (n_press) parts <- c(parts, sprintf("%d article(s) in press (in_press keeps them)",
+                                           as.integer(n_press)))
+  }
+  cut <- partial_years(per_year, last_year)
+  n_cut <- if (length(cut)) sum(per_year[as.character(cut)]) else 0
+  if (n_cut) {
+    parts <- c(parts, sprintf("%d document(s) of the partial year(s) %s (last_year sets the last complete year)",
+                              as.integer(n_cut), paste(cut, collapse = ", ")))
+  }
+  if (length(parts)) paste0("Left out: ", paste(parts, collapse = "; "), ".") else NULL
+}
+
 #' Growth of a corpus
 #'
 #' `cagr()`: compound annual growth (%) from the first year to the last
@@ -429,5 +448,6 @@ growth_models <- function(corpus, in_press = FALSE, last_year = NULL) {
   table <- data.frame(year = as.integer(years), documents = as.integer(per_year),
                       cumulative = as.integer(c))
   for (name in names(models)) table[[name]] <- py_round(fitted[[name]], 2)
-  list(models = out, table = table, best = best, message = NULL)
+  list(models = out, table = table, best = best,
+       message = left_out_message(corpus, in_press, last_year))
 }

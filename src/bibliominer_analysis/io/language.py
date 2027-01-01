@@ -168,7 +168,8 @@ def keyword_table(keywords: pd.DataFrame, kind: str = "author") -> pd.DataFrame:
             "Index keywords are not read: the database assigns them, the authors "
             "did not write them. Use kind='author'.")
     if kind not in ("author", "all"):
-        raise ValueError("Unknown keyword kind %r: use 'author'." % (kind,))
+        raise ValueError("Unknown keyword kind %r: use 'author' or 'all' (the same "
+                         "set: only author keywords are read)." % (kind,))
     return keywords[keywords["kind"].map(str) == "author"] if not keywords.empty else keywords
 
 

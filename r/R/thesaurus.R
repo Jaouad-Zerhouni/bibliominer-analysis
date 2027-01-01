@@ -22,8 +22,12 @@ THESAURUS_HEADERS <- c("label", "keyword", "term", "variant", "from", "word")
 ACRONYM_AGREEMENT <- 0.8
 # ... when the corpus defines it at least this many times...
 ACRONYM_MIN_DEFINITIONS <- 2
-# ... and only with at least this many letters: "AI", "ML" or "RF" mean too much.
+# ... and only with at least this many letters: "AI", "ML" or "RF" mean too much...
 ACRONYM_MIN_LETTERS <- 3
+# ... unless a two-letter acronym has strong evidence: this many definitions,
+# agreeing at this share.
+ACRONYM_SHORT_MIN_DEFINITIONS <- 10
+ACRONYM_SHORT_AGREEMENT <- 0.95
 
 # A word character: letter, digit or underscore, in any script.
 PY_WORD <- "[\\p{L}\\p{N}_]"
@@ -484,8 +488,11 @@ variant_table <- function(tables, rules) {
       }
       dom <- dominant_long_form(longs)
       if (is.null(dom) || !length(bare)) next
+      letters <- sum(py_isalnum(strsplit(core, "")[[1]]))
+      short_ok <- letters == 2L && dom$n_best >= ACRONYM_SHORT_MIN_DEFINITIONS &&
+        dom$n_best / dom$total >= ACRONYM_SHORT_AGREEMENT
       if (dom$n_best < ACRONYM_MIN_DEFINITIONS ||
-          sum(py_isalnum(strsplit(core, "")[[1]])) < ACRONYM_MIN_LETTERS) {
+          (letters < ACRONYM_MIN_LETTERS && !short_ok)) {
         next
       }
       evidence <- sprintf("%s defined as \"%s\" %d time(s)", core, dom$long, as.integer(dom$n_best))

@@ -11,6 +11,7 @@ from __future__ import annotations
 
 from pathlib import Path
 from typing import Any, Dict, Iterable, Optional, Sequence, Tuple, Union
+import warnings
 
 import pandas as pd
 
@@ -94,7 +95,8 @@ class Corpus:
     """
 
     __slots__ = ("documents", "authors", "affiliations",
-                 "author_affiliations", "keywords", "references", "source_path")
+                 "author_affiliations", "keywords", "references", "source_path",
+                 "_keywords_merged", "_unmerged_warned")
 
     def __init__(self, tables: Dict[str, pd.DataFrame],
                  source_path: Optional[PathLike] = None, _prepared: bool = False):
@@ -106,6 +108,41 @@ class Corpus:
         for name in R.TABLE_NAMES:
             setattr(self, name, tables[name])
         self.source_path = str(source_path) if source_path else None
+        # Whether a thesaurus was applied: the keyword analyses then stop warning
+        # about variants left unmerged (`_warn_unmerged_keywords`).
+        self._keywords_merged = False
+        self._unmerged_warned = False
+
+    def _derived(self, tables: Dict[str, pd.DataFrame], merged: Optional[bool] = None) -> "Corpus":
+        """A corpus made from this one's prepared tables (a filter, a thesaurus)."""
+        out = Corpus(tables, source_path=self.source_path, _prepared=True)
+        out._keywords_merged = self._keywords_merged if merged is None else merged
+        return out
+
+    def _warn_unmerged_keywords(self, n: int, kind: str = "author") -> None:
+        """Warns, once per corpus, when the `n` most frequent author keywords hold
+        variants `apply_thesaurus` would merge ("bibliometric" / "Bibliometrics",
+        "AI" / "Artificial intelligence"): one concept is then counted twice."""
+        if kind != "author" or self._keywords_merged or self._unmerged_warned:
+            return
+        self._unmerged_warned = True
+        top = prod.top_keywords(self, n, kind)
+        if top.empty:
+            return
+        shown = {str(t).lower() for t in top["keyword"]}
+        variants = self.keyword_variants()
+        if variants.empty:
+            return
+        hit = variants[variants["keyword"].str.lower().isin(shown)
+                       | variants["replace_by"].str.lower().isin(shown)]
+        if hit.empty:
+            return
+        hit = hit.sort_values("documents", ascending=False, kind="mergesort")
+        examples = "; ".join(f'"{k}" -> "{v}"' for k, v in
+                             zip(hit["keyword"].head(3), hit["replace_by"].head(3)))
+        warnings.warn(f"{len(hit)} variant(s) of the top {n} keywords are not merged "
+                      f"({examples}): corpus.apply_thesaurus() merges them, "
+                      "corpus.keyword_variants() lists them", UserWarning, stacklevel=3)
 
     # Construction
 
@@ -383,7 +420,7 @@ class Corpus:
         if actors_only and (countries or cities or institutions):
             _keep_matching_actors(tables, countries, cities, institutions)
         # The spellings stay those of the whole corpus: unified once, at loading.
-        return Corpus(tables, source_path=self.source_path, _prepared=True)
+        return self._derived(tables)
 
     _EXCLUDABLE = ("doc_types", "countries", "cities", "sources", "keywords", "text",
                    "authors", "institutions", "languages", "databases")
@@ -454,7 +491,7 @@ class Corpus:
         # Authors and organisations are untouched: only the keywords take their most used
         # spelling again (a replacement may differ only in case).
         tables["keywords"] = R.unify_spellings({"keywords": tables["keywords"]})["keywords"]
-        return Corpus(tables, source_path=self.source_path, _prepared=True)
+        return self._derived(tables, merged=True)
 
     def without_keywords(self, terms: Union[str, Iterable[str]]) -> "Corpus":
         """A new corpus without these author keywords, the search query's terms
@@ -463,8 +500,7 @@ class Corpus:
         every keyword starting with "estimat". The documents stay. Apply the
         thesaurus first to remove a concept in all its forms."""
         from ..io import thesaurus as thes
-        return Corpus(thes.without_keywords(self, terms), source_path=self.source_path,
-                      _prepared=True)
+        return self._derived(thes.without_keywords(self, terms))
 
     def production_by_topic(self, topics: Any, by_year: bool = True,
                             fields: Sequence[str] = ("title", "abstract",
@@ -600,6 +636,7 @@ class Corpus:
     def top_keywords(self, n: int = 30, kind: str = "author") -> pd.DataFrame:
         """The `n` most frequent keywords: keyword, documents. `kind` is
         "author" (author keywords) or "index" (keywords added by the database)."""
+        self._warn_unmerged_keywords(n, kind)
         return prod.top_keywords(self, n, kind)
 
     def language_breakdown(self) -> Dict[str, int]:
@@ -652,9 +689,10 @@ class Corpus:
     # Bibliometric laws
     # Each returns the observed distribution and the theoretical fit.
 
-    def lotka(self) -> Dict[str, Any]:
-        """Author productivity: how many authors published x times."""
-        return lw.lotka(self)
+    def lotka(self, n_boot: int = 500, seed: int = 1) -> Dict[str, Any]:
+        """Author productivity: how many authors published x times. ``n_boot``:
+        samples of the parametric bootstrap that tests the fitted law (0: none)."""
+        return lw.lotka(self, n_boot, seed)
 
     def bradford(self, zones: int = 3) -> Dict[str, Any]:
         """Which journals form the core of the field (Bradford's law).
@@ -688,6 +726,7 @@ class Corpus:
                 exclude: Optional[Iterable[str]] = None) -> Dict[str, Any]:
         """Thematic structure: keywords appearing together. ``exclude``: the
         keywords left out (see `without_keywords`)."""
+        self._warn_unmerged_keywords(top_n, kind)
         corpus = self.without_keywords(exclude) if exclude else self
         return nets.co_word(corpus, top_n, min_weight, kind)
 
@@ -753,6 +792,7 @@ class Corpus:
         left out before the clusters are formed (the query's terms). The
         themes are the communities of the co-word network (same detection,
         `resolution` and `algorithm` included)."""
+        self._warn_unmerged_keywords(top_n, kind)
         return th.thematic_map(self, top_n, min_weight, kind=kind, exclude=exclude,
                                resolution=resolution, algorithm=algorithm)
 
@@ -1204,8 +1244,10 @@ class Corpus:
         """
         overlay = (netan.overlay_values(self, overlay_unit, overlay_score, level, kind)
                    if overlay_unit else None)
-        return netan.annotate(graph, overlay=overlay, resolution=resolution,
-                              algorithm=algorithm, overlay_score=overlay_score)
+        out = netan.annotate(graph, overlay=overlay, resolution=resolution,
+                             algorithm=algorithm, overlay_score=overlay_score)
+        netan.warn_single_community(out, algorithm)
+        return out
 
     @staticmethod
     def network_summary(graph: Dict[str, Any]) -> Dict[str, Any]:
@@ -1330,6 +1372,8 @@ class Corpus:
         (see `bibliographic_coupling`); `algorithm`: the community detection
         (see `network_metrics`); `counting`: "full" or "fractional" (a document
         with n items gives each pair 1/(n - 1)), not for coupling."""
+        if unit == "keywords":
+            self._warn_unmerged_keywords(top_n, kind)
         return vw.network(self, unit, top_n, min_weight, normalization, overlay,
                           kind, level, resolution, exclude, select, exclude_reviews,
                           algorithm, overlay_score, counting)

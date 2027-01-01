@@ -14,6 +14,7 @@ Seung, 2001). The same corpus gives the same topics, in Python and in R.
 from __future__ import annotations
 
 import math
+import time
 from collections import Counter
 from typing import Any, Dict, Iterable, List, Optional
 
@@ -133,9 +134,41 @@ def topic_model(corpus, k: int = 6, field: str = "both", n_terms: int = 10,
         seeds.append(_argmax(dist))
     H = X[seeds] + _START
     W = X @ H.T
-    for _ in range(int(iterations)):
-        H = H * (W.T @ X) / (W.T @ W @ H + _EPS)
-        W = W * (X @ H.T) / (W @ (H @ H.T) + _EPS)
+    # X @ H.T and W.T @ X, the costly products, two ways: dense (fast with an
+    # optimised BLAS) or through the non-zero cells only (about 5 % of the table;
+    # the same sums without one). The first iteration times both and the faster
+    # one does the rest: minutes become seconds where numpy has a slow BLAS.
+    r_idx, c_idx = np.nonzero(X)
+    vals = X[r_idx, c_idx]
+
+    def wt_x_sparse(W):
+        g = W[r_idx] * vals[:, None]
+        return np.vstack([np.bincount(c_idx, weights=g[:, t], minlength=m) for t in range(k)])
+
+    def x_ht_sparse(H):
+        g = H[:, c_idx].T * vals[:, None]
+        return np.column_stack([np.bincount(r_idx, weights=g[:, t], minlength=n)
+                                for t in range(k)])
+
+    def wt_x_dense(W):
+        return W.T @ X
+
+    def x_ht_dense(H):
+        return X @ H.T
+
+    wt_x, x_ht = wt_x_dense, x_ht_dense
+    for step in range(int(iterations)):
+        if step == 0:
+            t0 = time.perf_counter()
+            num_h = wt_x_dense(W)
+            t1 = time.perf_counter()
+            wt_x_sparse(W)
+            if time.perf_counter() - t1 < t1 - t0:
+                wt_x, x_ht = wt_x_sparse, x_ht_sparse
+        else:
+            num_h = wt_x(W)
+        H = H * num_h / (W.T @ W @ H + _EPS)
+        W = W * x_ht(H) / (W @ (H @ H.T) + _EPS)
     scale = H.sum(axis=1)
     H = H / scale[:, None]
     W = W * scale[None, :]

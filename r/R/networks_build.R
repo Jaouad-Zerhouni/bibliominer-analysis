@@ -29,33 +29,69 @@ count_of <- function(x) {
 
 # Co-occurrences inside each document: every pair once per document, the
 # first of the pair before the second in code-point order.
-pair_counts <- function(eid, item, keep = NULL) {
+pair_counts <- function(eid, item, keep = NULL, n_all = NULL) {
   d <- unique(data.table::data.table(eid = eid, item = item))
   d <- d[!is.na(item) & nzchar(item)]
   if (!is.null(keep)) d <- d[item %in% keep]
-  if (!nrow(d)) return(data.table::data.table(a = character(), b = character(), w = integer()))
+  none <- if (is.null(n_all)) {
+    data.table::data.table(a = character(), b = character(), w = integer())
+  } else {
+    data.table::data.table(a = character(), b = character(), w = numeric(), docs = integer())
+  }
+  if (!nrow(d)) return(none)
   levels_ <- py_sort(unique(d$item))
   d[, r := match(item, levels_)]
   p <- merge(d, d, by = "eid", allow.cartesian = TRUE, sort = FALSE)
   p <- p[r.x < r.y]
-  if (!nrow(p)) return(data.table::data.table(a = character(), b = character(), w = integer()))
-  p[, list(w = .N), by = list(a = item.x, b = item.y)]
+  if (!nrow(p)) return(none)
+  if (is.null(n_all)) return(p[, list(w = .N), by = list(a = item.x, b = item.y)])
+  # Fractional counting: a document with n items (kept or not) gives each of its
+  # pairs 1/(n - 1); `docs` keeps the number of documents, which min_weight reads.
+  p[, share := 1 / (unname(n_all[eid]) - 1)]
+  p[, list(w = sum(share), docs = .N), by = list(a = item.x, b = item.y)]
 }
+
+COUNTING <- c("full", "fractional")
+
+check_counting <- function(counting) {
+  if (!counting %in% COUNTING) {
+    stop("counting must be one of ", paste(COUNTING, collapse = ", "), call. = FALSE)
+  }
+}
+
+# The items of each document, kept or not (fractional counting divides by them);
+# NULL in full counting.
+items_per_document <- function(eid, item, counting) {
+  check_counting(counting)
+  if (counting == "full") return(NULL)
+  d <- unique(data.table::data.table(eid = eid, item = item))
+  d <- d[!is.na(item) & nzchar(item)]
+  n <- d[, .N, by = "eid"]
+  stats::setNames(n$N, n$eid)
+}
+
+# An integer stays one; a fractional weight keeps six significant digits.
+fractional_weight <- function(w) ifelse(w == floor(w), w, signif(w, 6))
 
 # Nodes and links, the nodes left isolated by the filter removed.
 to_graph <- function(counts, pairs, labels, min_weight) {
-  edges <- pairs[pairs$w >= min_weight]
+  fractional <- "docs" %in% names(pairs)
+  edges <- if (fractional) pairs[pairs$docs >= min_weight] else pairs[pairs$w >= min_weight]
   if (!nrow(edges)) return(empty_graph())
+  w <- if (fractional) fractional_weight(edges$w) else edges$w
+  # The degree adds the unrounded weights (rounded ones can sum to a tie).
   deg <- tapply(c(edges$w, edges$w), c(edges$a, edges$b), sum)
   linked <- names(counts)[names(counts) %in% names(deg)]
   lab <- unname(labels[linked])
   lab[is.na(lab)] <- linked[is.na(lab)]
+  degree <- if (fractional) fractional_weight(as.numeric(deg[linked])) else as.integer(deg[linked])
   nodes <- data.frame(id = linked, label = lab, occurrences = as.integer(counts[linked]),
-                      degree = as.integer(deg[linked]), stringsAsFactors = FALSE)
+                      degree = degree, stringsAsFactors = FALSE)
   nodes <- nodes[py_order(-nodes$occurrences, nodes$id), ]
   rownames(nodes) <- NULL
-  e <- data.frame(source = edges$a, target = edges$b, weight = as.integer(edges$w),
-                  stringsAsFactors = FALSE)
+  e <- data.frame(source = edges$a, target = edges$b,
+                  weight = if (fractional) w else as.integer(w), stringsAsFactors = FALSE)
+  if (fractional) e$documents <- as.integer(edges$docs)
   e <- e[py_order(-e$weight, e$source, e$target), ]
   rownames(e) <- NULL
   list(nodes = nodes, edges = e, n_nodes = nrow(nodes), n_edges = nrow(e))
@@ -101,6 +137,9 @@ mode_any <- function(x) {
 #' @param level "parent" or "subparent".
 #' @param select "citations", "link_strength" or "references".
 #' @param exclude_reviews Leave the literature reviews out.
+#' @param counting "full" or "fractional": a document with n items (kept or
+#'   not) gives each of its pairs 1/(n - 1); the links then carry `documents`,
+#'   which `min_weight` reads.
 #' @return A network: `nodes`, `edges`, `n_nodes`, `n_edges`.
 #' @examples
 #' corpus <- example_corpus()
@@ -108,7 +147,7 @@ mode_any <- function(x) {
 #' network_summary(g)
 #' co_country(corpus, top_n = 20)
 #' @export
-co_citation <- function(corpus, top_n = 50, min_weight = 2) {
+co_citation <- function(corpus, top_n = 50, min_weight = 2, counting = "full") {
   check_corpus(corpus)
   refs <- corpus$references
   if (!nrow(refs)) return(empty_graph())
@@ -130,14 +169,36 @@ co_citation <- function(corpus, top_n = 50, min_weight = 2) {
     list(label = sprintf("%s%s \u00b7 %s", if (nzchar(first)) paste0(first, " ") else "", y,
                          substr(name, 1, 70)))
   }, by = "key"]
-  labels <- stats::setNames(lab$label, lab$key)
-  pairs <- pair_counts(rk$eid, rk$key, keep)
+  labels <- distinct_years(stats::setNames(lab$label, lab$key))
+  pairs <- pair_counts(rk$eid, rk$key, keep, items_per_document(r$eid, r$key, counting))
   to_graph(counts[keep], pairs, labels, min_weight)
+}
+
+# Two references of one author and year told apart on the map:
+# "Batarseh (2023a)", "Batarseh (2023b)", in label order.
+distinct_years <- function(labels) {
+  if (!length(labels)) return(labels)
+  head <- sub(" \u00b7 .*$", "", labels)
+  dated <- grepl("\\(\\d{4}\\)$", head)
+  out <- labels
+  for (h in unique(head[dated])) {
+    keys <- names(labels)[dated & head == h]
+    if (length(keys) < 2L) next
+    keys <- keys[py_order(unname(labels[keys]), keys)]
+    for (i in seq_along(keys)) {
+      letter <- letters[min(i, 26L)]
+      k <- keys[i]
+      out[k] <- paste0(substr(h, 1L, nchar(h) - 1L), letter, ")",
+                       substr(labels[k], nchar(h) + 1L, nchar(labels[k])))
+    }
+  }
+  out
 }
 
 #' @rdname co_citation
 #' @export
-co_word <- function(corpus, top_n = 50, min_weight = 2, kind = "author", exclude = NULL) {
+co_word <- function(corpus, top_n = 50, min_weight = 2, kind = "author", exclude = NULL,
+                    counting = "full") {
   check_corpus(corpus)
   if (length(exclude)) corpus <- without_keywords(corpus, exclude)
   k <- keyword_table(corpus$keywords, kind)
@@ -150,13 +211,13 @@ co_word <- function(corpus, top_n = 50, min_weight = 2, kind = "author", exclude
   keep <- top_keys(counts, top_n)
   kk <- k[norm %in% keep]
   lab <- kk[, list(label = mode_first(keyword)), by = "norm"]
-  pairs <- pair_counts(kk$eid, kk$norm, keep)
+  pairs <- pair_counts(kk$eid, kk$norm, keep, items_per_document(k$eid, k$norm, counting))
   to_graph(counts[keep], pairs, stats::setNames(lab$label, lab$norm), min_weight)
 }
 
 #' @rdname co_citation
 #' @export
-co_authorship <- function(corpus, top_n = 50, min_weight = 1) {
+co_authorship <- function(corpus, top_n = 50, min_weight = 1, counting = "full") {
   check_corpus(corpus)
   a <- person_rows(corpus)
   if (!nrow(a)) return(empty_graph())
@@ -164,12 +225,14 @@ co_authorship <- function(corpus, top_n = 50, min_weight = 1) {
   keep <- top_keys(counts, top_n)
   labels <- person_labels(a)[keep]
   ak <- a[key %in% keep]
-  to_graph(counts[keep], pair_counts(ak$eid, ak$key, keep), labels, min_weight)
+  to_graph(counts[keep], pair_counts(ak$eid, ak$key, keep, items_per_document(a$eid, a$key, counting)),
+           labels, min_weight)
 }
 
 #' @rdname co_citation
 #' @export
-co_institution <- function(corpus, top_n = 50, min_weight = 1, level = "parent") {
+co_institution <- function(corpus, top_n = 50, min_weight = 1, level = "parent",
+                           counting = "full") {
   check_corpus(corpus)
   aff <- org_frame(corpus, level)
   if (!nrow(aff)) return(empty_graph())
@@ -177,12 +240,13 @@ co_institution <- function(corpus, top_n = 50, min_weight = 1, level = "parent")
   counts <- count_of(aff$org)
   keep <- top_keys(counts, top_n)
   ak <- aff[org %in% keep]
-  to_graph(counts[keep], pair_counts(ak$eid, ak$org, keep), stats::setNames(keep, keep), min_weight)
+  to_graph(counts[keep], pair_counts(ak$eid, ak$org, keep, items_per_document(aff$eid, aff$org, counting)),
+           stats::setNames(keep, keep), min_weight)
 }
 
 #' @rdname co_citation
 #' @export
-co_country <- function(corpus, top_n = 50, min_weight = 1) {
+co_country <- function(corpus, top_n = 50, min_weight = 1, counting = "full") {
   check_corpus(corpus)
   aff <- corpus$affiliations
   aff <- aff[nonblank(aff$country)]
@@ -191,8 +255,9 @@ co_country <- function(corpus, top_n = 50, min_weight = 1) {
   counts <- count_of(aff$country)
   keep <- top_keys(counts, top_n)
   ak <- aff[country %in% keep]
-  to_graph(counts[keep], pair_counts(ak$eid, ak$country, keep), stats::setNames(keep, keep),
-           min_weight)
+  to_graph(counts[keep],
+           pair_counts(ak$eid, ak$country, keep, items_per_document(aff$eid, aff$country, counting)),
+           stats::setNames(keep, keep), min_weight)
 }
 
 COUPLING_SELECTION <- c("link_strength", "citations", "references")
@@ -267,16 +332,95 @@ bibliographic_coupling <- function(corpus, top_n = 50, min_weight = 2, select = 
 
 # First author of a cited reference, normalised: the convention of author
 # co-citation analysis.
+# Initials as a reference writes them: "T.", "T.J.", "T. J.", "J.-P.".
+CITED_INITIALS <- "(?:[A-Z][a-z]?\\.[\\s-]*)+"
+
 first_cited_author <- function(value) {
   v <- py_strip(value)
   first <- py_strip(stringi::stri_replace_first_regex(v, "[;,].*$", ""))
+  # "Park, T." is "Park T.": initials after the comma belong to the surname.
+  second <- py_strip(stringi::stri_match_first_regex(v, "^[^;,]*[;,]([^;,]*)")[, 2])
+  last_word <- ifelse(grepl(" ", first, fixed = TRUE),
+                      stringi::stri_extract_last_regex(first, "[^ ]*$"), "")
+  join <- !is.na(second) & !is.na(first) &
+    stringi::stri_detect_regex(second, paste0("^", CITED_INITIALS, "$")) &
+    !stringi::stri_detect_regex(last_word, CITED_INITIALS)
+  join[is.na(join)] <- FALSE
+  first[join] <- paste(first[join], second[join])
   first <- stringi::stri_replace_all_regex(first, "\\s+", " ")
+  # "Park T. J." and "Park T.J." join.
+  first <- stringi::stri_replace_all_regex(first, "(?<=\\.)\\s+(?=[A-Z][a-z]?\\.)", "")
   ifelse(!is.na(v) & nzchar(v) & nchar(first) >= 2, py_lower(first), NA_character_)
+}
+
+# Words that belong to the surname when they precede it: "Nees Jan van Eck".
+SURNAME_PARTICLES <- c("van", "von", "der", "den", "de", "del", "della", "di", "da",
+                       "dos", "das", "du", "la", "le", "ter", "ten", "al", "el")
+# An initial form joins a full name holding at least this share of the
+# citations of the full names it could be ("Chen C." -> "Chaomei Chen").
+FULL_NAME_SHARE <- 0.8
+
+plain_text <- function(x) stringi::stri_trans_general(x, "NFKD; [:Nonspacing Mark:] Remove; NFC")
+
+# Initial form -> full name of the same author ("aria m." -> "massimo aria"):
+# same surname, compatible initials ("m" with "m", "m.j." with "manuel j."),
+# and the full name the clear majority of the candidates.
+initial_forms_to_full_names <- function(counts) {
+  keys <- names(counts)
+  m <- stringi::stri_match_first_regex(keys, "^(.+?)\\s+((?:\\p{L}{1,2}\\.[\\s-]*)+)$")
+  init <- !is.na(m[, 1])
+  if (!any(init)) return(character())
+  init_letters <- vapply(stringi::stri_match_all_regex(m[init, 3], "(\\p{L})\\p{L}?\\."),
+                         function(x) paste(x[, 2], collapse = ""), character(1))
+  init_sur <- plain_text(m[init, 2])
+  words <- strsplit(keys[!init], " ", fixed = TRUE)
+  full_parts <- lapply(words, function(w) {
+    w <- w[nzchar(w)]
+    if (length(w) < 2L) return(c(NA_character_, NA_character_))
+    i <- length(w)
+    while (i > 2L && w[i - 1L] %in% SURNAME_PARTICLES) i <- i - 1L
+    ch <- substr(w[seq_len(i - 1L)], 1L, 1L)
+    ini <- paste(ch[stringi::stri_detect_regex(ch, "^\\p{L}$")], collapse = "")
+    if (!nzchar(ini)) return(c(NA_character_, NA_character_))
+    c(paste(w[i:length(w)], collapse = " "), ini)
+  })
+  full_key <- keys[!init]
+  full_sur <- plain_text(vapply(full_parts, `[`, character(1), 1L))
+  full_let <- vapply(full_parts, `[`, character(1), 2L)
+  keep <- !is.na(full_sur)
+  by_sur <- split(which(keep), full_sur[keep])
+  init_keys <- keys[init]
+  full_cnt <- as.numeric(counts)[!init]
+  pos <- match(init_sur, names(by_sur))
+  todo <- which(!is.na(pos))
+  from <- character(length(todo))
+  to <- character(length(todo))
+  for (t in seq_along(todo)) {
+    j <- todo[t]
+    b <- strsplit(init_letters[j], "")[[1]]
+    if (!length(b)) next
+    at <- by_sur[[pos[j]]]
+    compatible <- vapply(at, function(k) {
+      a <- strsplit(full_let[k], "")[[1]]
+      n <- min(length(a), length(b))
+      a[1] == b[1] && all(a[seq_len(n)] == b[seq_len(n)])
+    }, logical(1))
+    idx <- at[compatible]
+    if (!length(idx)) next
+    cc <- full_cnt[idx]
+    best <- idx[py_order(-cc, full_key[idx])[1]]
+    if (full_cnt[best] >= FULL_NAME_SHARE * sum(cc)) {
+      from[t] <- init_keys[j]
+      to[t] <- full_key[best]
+    }
+  }
+  hit <- nzchar(from)
+  stats::setNames(to[hit], from[hit])
 }
 
 #' @rdname co_citation
 #' @export
-co_citation_authors <- function(corpus, top_n = 50, min_weight = 2) {
+co_citation_authors <- function(corpus, top_n = 50, min_weight = 2, counting = "full") {
   check_corpus(corpus)
   refs <- corpus$references
   if (!nrow(refs)) return(empty_graph())
@@ -284,6 +428,12 @@ co_citation_authors <- function(corpus, top_n = 50, min_weight = 2) {
   r[, key := first_cited_author(ref_authors)]
   r <- r[!is.na(key)]
   if (!nrow(r)) return(empty_graph())
+  # "Aria M." and "Massimo Aria" are one author.
+  to_full <- initial_forms_to_full_names(table(r$key))
+  if (length(to_full)) {
+    hit <- r$key %in% names(to_full)
+    r$key[hit] <- unname(to_full[r$key[hit]])
+  }
   r <- r[!duplicated(r[, c("eid", "key")])]
   counts <- count_of(r$key)
   keep <- top_keys(counts, top_n)
@@ -293,7 +443,8 @@ co_citation_authors <- function(corpus, top_n = 50, min_weight = 2) {
     raw <- py_strip(stringi::stri_replace_first_regex(py_strip(raw), "[;,].*$", ""))
     list(label = if (length(raw)) mode_first(raw) else key[1])
   }, by = "key"]
-  to_graph(counts[keep], pair_counts(rk$eid, rk$key, keep), stats::setNames(lab$label, lab$key),
+  to_graph(counts[keep], pair_counts(rk$eid, rk$key, keep, items_per_document(r$eid, r$key, counting)),
+           stats::setNames(lab$label, lab$key),
            min_weight)
 }
 
@@ -339,7 +490,7 @@ country_map <- function(corpus) {
 
 #' @rdname co_citation
 #' @export
-co_city <- function(corpus, top_n = 50, min_weight = 1) {
+co_city <- function(corpus, top_n = 50, min_weight = 1, counting = "full") {
   check_corpus(corpus)
   aff <- corpus$affiliations
   if (!nrow(aff) || !"city" %in% names(aff)) return(empty_graph())
@@ -353,8 +504,9 @@ co_city <- function(corpus, top_n = 50, min_weight = 1) {
   counts <- count_of(a$city)
   keep <- top_keys(counts, top_n)
   ak <- a[city %in% keep]
-  graph <- to_graph(counts[keep], pair_counts(ak$eid, ak$city, keep), stats::setNames(keep, keep),
-                    min_weight)
+  graph <- to_graph(counts[keep],
+                    pair_counts(ak$eid, ak$city, keep, items_per_document(a$eid, a$city, counting)),
+                    stats::setNames(keep, keep), min_weight)
   if (graph$n_edges) {
     ca <- unname(country_of[graph$edges$source])
     cb <- unname(country_of[graph$edges$target])

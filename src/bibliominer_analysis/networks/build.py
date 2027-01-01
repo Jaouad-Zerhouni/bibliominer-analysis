@@ -14,9 +14,9 @@ from __future__ import annotations
 from .._stable import top_by_count
 
 import re
-from collections import Counter
+from collections import Counter, defaultdict
 from itertools import combinations
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 
 import pandas as pd
 from ..io.language import keyword_table
@@ -81,10 +81,13 @@ def _to_graph(counts: Counter, pairs: Counter,
                  for (a, b), w in pairs.items() if documents[(a, b)] >= min_weight]
 
     linked = {e["source"] for e in edges} | {e["target"] for e in edges}
+    # The degree adds the unrounded weights: adding rounded ones can land on a
+    # rounding tie that the order of the additions then decides.
     degree: Counter = Counter()
     for e in edges:
-        degree[e["source"]] += e["weight"]
-        degree[e["target"]] += e["weight"]
+        w = pairs[(e["source"], e["target"])]
+        degree[e["source"]] += w
+        degree[e["target"]] += w
 
     nodes = [{"id": k,
               "label": labels.get(k, k),
@@ -388,6 +391,67 @@ def _first_cited_author(value: Any) -> Optional[str]:
 #: Initials as a reference writes them: "T.", "T.J.", "T. J.", "J.-P.".
 _INITIALS = re.compile(r"(?:[A-Z][a-z]?\.[\s-]*)+")
 
+#: A cited-author key written with initials: "aria m.", "van eck n.j.".
+_INITIAL_KEY = re.compile(r"^(?P<surname>.+?)\s+(?P<initials>(?:[^\W\d_]{1,2}\.[\s-]*)+)$")
+#: Words that belong to the surname when they precede it: "Nees Jan van Eck".
+_SURNAME_PARTICLES = {"van", "von", "der", "den", "de", "del", "della", "di", "da",
+                      "dos", "das", "du", "la", "le", "ter", "ten", "al", "el"}
+#: An initial form joins a full name holding at least this share of the citations
+#: of the full names it could be ("Chen C." -> "Chaomei Chen").
+_FULL_NAME_SHARE = 0.8
+
+
+def _plain(text: str) -> str:
+    import unicodedata
+    return "".join(c for c in unicodedata.normalize("NFKD", text)
+                   if not unicodedata.combining(c))
+
+
+def _name_parts(key: str) -> Optional[Tuple[bool, str, str]]:
+    """(written with initials, surname, initials) of a cited-author key:
+    "aria m." -> (True, "aria", "m"), "massimo aria" -> (False, "aria", "m"),
+    "manuel j. cobo" -> (False, "cobo", "mj"). None for a single word."""
+    m = _INITIAL_KEY.match(key)
+    if m:
+        letters = re.findall(r"([^\W\d_])[^\W\d_]?\.", m.group("initials"))
+        return True, _plain(m.group("surname")), "".join(letters)
+    words = key.split()
+    if len(words) < 2:
+        return None
+    i = len(words) - 1
+    while i > 1 and words[i - 1] in _SURNAME_PARTICLES:
+        i -= 1
+    initials = "".join(w[0] for w in words[:i] if w[0].isalpha())
+    return (False, _plain(" ".join(words[i:])), initials) if initials else None
+
+
+def _initial_forms_to_full_names(counts: Counter) -> Dict[str, str]:
+    """Initial form -> full name of the same author: "aria m." -> "massimo aria".
+    Same surname, initials compatible ("m" with "m", "m.j." with "manuel j."), and
+    the full name the clear majority of the candidates; otherwise both stay."""
+    full: Dict[str, List[Tuple[str, str]]] = defaultdict(list)
+    initial = []
+    for key in counts:
+        parts = _name_parts(key)
+        if parts is None:
+            continue
+        written_initials, surname, letters = parts
+        if written_initials:
+            initial.append((key, surname, letters))
+        else:
+            full[surname].append((key, letters))
+    out: Dict[str, str] = {}
+    for key, surname, letters in initial:
+        cands = [k for k, ls in full.get(surname, ())
+                 if letters and ls[0] == letters[0]
+                 and all(a == b for a, b in zip(ls, letters))]
+        if not cands:
+            continue
+        best = sorted(cands, key=lambda k: (-counts[k], k))[0]
+        if counts[best] >= _FULL_NAME_SHARE * sum(counts[k] for k in cands):
+            out[key] = best
+    return out
+
 
 def co_citation_authors(corpus, top_n: int = 50,
                         min_weight: int = 2, counting: str = "full") -> Dict[str, Any]:
@@ -402,6 +466,10 @@ def co_citation_authors(corpus, top_n: int = 50,
     if r.empty:
         return {"nodes": [], "edges": [], "n_nodes": 0, "n_edges": 0}
 
+    # "Aria M." and "Massimo Aria" are one author.
+    to_full = _initial_forms_to_full_names(Counter(r["key"]))
+    if to_full:
+        r["key"] = r["key"].map(lambda k: to_full.get(k, k))
     r = r.drop_duplicates(subset=["eid", "key"])
     counts = Counter(r["key"])
     keep = {k for k, _ in top_by_count(counts, top_n)}

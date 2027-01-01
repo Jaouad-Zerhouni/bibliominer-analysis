@@ -201,7 +201,7 @@ def test_variants_read_from_the_corpus():
     # A keyword defining its acronym keeps its meaning; one that does not, stays.
     assert v.loc["Absolute error (AE)", "replace_by"] == "Absolute error"
     assert "Effort estimation (COCOMO)" not in v.index
-    # Two letters: never merged automatically, however often it is defined.
+    # Two letters: merged only on strong evidence (ten definitions); five are not enough.
     assert "AE" not in v.index
 
 

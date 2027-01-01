@@ -11,15 +11,28 @@
 \alias{co_city}
 \title{Bibliometric networks}
 \usage{
-co_citation(corpus, top_n = 50, min_weight = 2)
+co_citation(corpus, top_n = 50, min_weight = 2, counting = "full")
 
-co_word(corpus, top_n = 50, min_weight = 2, kind = "author", exclude = NULL)
+co_word(
+  corpus,
+  top_n = 50,
+  min_weight = 2,
+  kind = "author",
+  exclude = NULL,
+  counting = "full"
+)
 
-co_authorship(corpus, top_n = 50, min_weight = 1)
+co_authorship(corpus, top_n = 50, min_weight = 1, counting = "full")
 
-co_institution(corpus, top_n = 50, min_weight = 1, level = "parent")
+co_institution(
+  corpus,
+  top_n = 50,
+  min_weight = 1,
+  level = "parent",
+  counting = "full"
+)
 
-co_country(corpus, top_n = 50, min_weight = 1)
+co_country(corpus, top_n = 50, min_weight = 1, counting = "full")
 
 bibliographic_coupling(
   corpus,
@@ -29,9 +42,9 @@ bibliographic_coupling(
   exclude_reviews = FALSE
 )
 
-co_citation_authors(corpus, top_n = 50, min_weight = 2)
+co_citation_authors(corpus, top_n = 50, min_weight = 2, counting = "full")
 
-co_city(corpus, top_n = 50, min_weight = 1)
+co_city(corpus, top_n = 50, min_weight = 1, counting = "full")
 }
 \arguments{
 \item{corpus}{A \code{bibliominer_corpus}.}
@@ -39,6 +52,10 @@ co_city(corpus, top_n = 50, min_weight = 1)
 \item{top_n}{Most frequent entities kept as nodes.}
 
 \item{min_weight}{Smallest link weight.}
+
+\item{counting}{"full" or "fractional": a document with n items (kept or
+not) gives each of its pairs 1/(n - 1); the links then carry \code{documents},
+which \code{min_weight} reads.}
 
 \item{kind}{Keywords read: "author".}
 

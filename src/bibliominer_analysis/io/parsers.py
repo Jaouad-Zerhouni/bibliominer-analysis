@@ -323,6 +323,12 @@ _DOI = re.compile(r"10\.\d{4,9}/[^\s,;]+")
 _REF_AUTHOR = re.compile(r"^[^\d,;()]+ [A-Z][a-z]?\.(?:[ -]?[A-Z][a-z]?\.)*$")
 
 
+def _is_ref_author(piece: str) -> bool:
+    """A name followed by its initials ("Raza M.A."), or "et al."."""
+    piece = piece.strip()
+    return bool(_REF_AUTHOR.match(piece)) or piece.lower() in ("et al.", "et al")
+
+
 def _raw_items(s: str) -> List[str]:
     """The raw references of a cell. A reference without "(year)" ("Dinh H.,
     Consistency of test case..., Proceedings of ICTAI 2004") also ends at the
@@ -371,9 +377,16 @@ def _raw_scopus(item: str, i: int) -> Dict[str, Any]:
     if k is None:
         authors, rest = [p for p in parts[:-1] if p], ""
     else:
-        last_author, _, head = parts[k].partition(", ")
-        authors = [p for p in parts[:k] if p] + [last_author]
-        rest = "; ".join([head] + parts[k + 1:])
+        pieces = parts[k].split(", ")
+        # Newer exports separate the authors by "," too ("Raza M.A., Karim A.,
+        # Global progress..."): every leading piece shaped as a name is an author,
+        # the first other piece starts the title. After authors written with ";",
+        # the first piece is the last author whatever its shape.
+        n = 1 if k else 0
+        while n < len(pieces) - 1 and _is_ref_author(pieces[n]):
+            n += 1
+        authors = [p for p in parts[:k] if p] + pieces[:n]
+        rest = "; ".join([", ".join(pieces[n:])] + parts[k + 1:])
     title = rest.split(", ")[0].strip() if rest else item
     return {
         "ref_pos": i,

@@ -1,0 +1,32 @@
+cff-version: 1.2.0
+message: "If you use this software, please cite it as below."
+type: software
+title: bibliominer-analysis
+abstract: >-
+  Bibliometric analysis of a Scopus or Web of Science corpus cleaned with
+  Bibliominer: indicators, laws, networks, thematic maps and figures, in a
+  Python package and an R package (bibliominerAnalysis) that give the same
+  results.
+authors:
+  - family-names: Hosni
+    given-names: Mohamed
+  - family-names: Zerhouni
+    given-names: Jaouad
+  - family-names: Medarhri
+    given-names: Ibtissam
+  - family-names: Menaoui
+    given-names: Rachid
+  - family-names: Carrillo de Gea
+    given-names: Juan Manuel
+version: 0.2.3
+date-released: "2026-12-31"
+license: MIT
+repository-code: "https://github.com/Jaouad-Zerhouni/bibliominer-analysis"
+url: "https://www.bibliominer.org"
+keywords:
+  - bibliometrics
+  - scientometrics
+  - Scopus
+  - Web of Science
+  - co-citation
+  - science mapping

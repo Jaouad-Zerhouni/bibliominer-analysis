@@ -23,6 +23,29 @@ nmf_empty <- function(message) {
        n_documents = 0L, n_terms = 0L, message = message)
 }
 
+# Words of academic writing a topic should not be named by ("chapter",
+# "discuss", "often"): added to the text stop list for the topic model only.
+TOPIC_STOPWORDS <- c(
+  "chapter", "chapters", "book", "books", "section", "sections", "volume", "edition",
+  "review", "reviews", "discuss", "discusses", "discussed", "discussing", "discussion",
+  "discussions", "describe", "describes", "described", "describing", "explore",
+  "explores", "explored", "exploring", "examine", "examines", "examined", "examining",
+  "investigate", "investigates", "investigated", "investigating", "address",
+  "addresses", "addressed", "addressing", "highlight", "highlights", "highlighted",
+  "focus", "focuses", "focused", "focusing", "outline", "outlines", "outlined",
+  "intend", "intends", "intended", "intention", "aim", "aimed", "purpose", "purposes",
+  "goal", "goals", "often", "usually", "typically", "generally", "frequently",
+  "increasingly", "widely", "commonly", "particularly", "especially", "mainly",
+  "mostly", "largely", "constantly", "continuously", "always", "never", "still",
+  "even", "rather", "quite", "really", "simply", "recently", "currently", "first",
+  "second", "third", "new", "novel", "recent", "current", "existing", "important",
+  "key", "main", "major", "able", "become", "becomes", "became", "make", "makes",
+  "made", "making", "allow", "allows", "allowed", "allowing", "enable", "enables",
+  "enabled", "help", "helps", "helped", "including", "include", "includes", "included",
+  "need", "needs", "needed", "way", "ways", "part", "parts", "aspect", "aspects",
+  "issue", "issues", "kind", "kinds", "number", "numbers", "set", "sets", "type",
+  "types", "like", "also", "yet", "thus", "however")
+
 #' Topics by non-negative matrix factorisation
 #'
 #' The documents x terms matrix (a term counts once per document, weighted by
@@ -58,7 +81,7 @@ topic_model <- function(corpus, k = 6, field = "both", n_terms = 10, min_documen
   }
   k <- as.integer(k)
   if (k < 2L) stop("k must be at least 2", call. = FALSE)
-  per_doc <- terms_per_document(corpus, field, 1, extra_stopwords)
+  per_doc <- terms_per_document(corpus, field, 1, c(TOPIC_STOPWORDS, extra_stopwords))
   eids <- py_sort(names(per_doc))
   all_terms <- unlist(per_doc[eids], use.names = FALSE)
   df <- table(all_terms)
